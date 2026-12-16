@@ -1,0 +1,65 @@
+-- ============================================================
+-- 版本 A：按鈕式
+-- ============================================================
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local lp = Players.LocalPlayer
+local PlayerGui = lp:WaitForChild("PlayerGui")
+
+pcall(function() local o = CoreGui:FindFirstChild("VersionAButton") if o then o:Destroy() end end)
+pcall(function() local o = PlayerGui:FindFirstChild("VersionAButton") if o then o:Destroy() end end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "VersionAButton"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 2147483647
+if not pcall(function() gui.Parent = CoreGui end) then gui.Parent = PlayerGui end
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.fromOffset(160, 42)
+btn.Position = UDim2.fromOffset(30, 180)
+btn.BackgroundColor3 = Color3.fromRGB(56, 130, 210)
+btn.Text = "按鈕版本 A"
+btn.TextColor3 = Color3.new(1, 1, 1)
+btn.TextSize = 14
+btn.Font = Enum.Font.GothamBold
+btn.AutoButtonColor = false
+btn.BorderSizePixel = 0
+btn.Parent = gui
+
+local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = btn
+local s = Instance.new("UIStroke")
+s.Color = Color3.fromRGB(120, 190, 255)
+s.Thickness = 1.5
+s.Transparency = 0.2
+s.Parent = btn
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.fromOffset(160, 20)
+status.Position = UDim2.fromOffset(30, 226)
+status.BackgroundTransparency = 1
+status.Text = "尚未執行"
+status.TextColor3 = Color3.fromRGB(180, 200, 220)
+status.TextSize = 12
+status.Font = Enum.Font.Gotham
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Parent = gui
+
+local function run()
+    status.Text = "執行中..."
+    status.TextColor3 = Color3.fromRGB(255, 220, 100)
+    local ok, err = pcall(function()
+        print("按鈕版本 A 被按下")
+    end)
+    if ok then
+        status.Text = "已執行 ✓"
+        status.TextColor3 = Color3.fromRGB(120, 255, 140)
+    else
+        status.Text = "執行失敗"
+        status.TextColor3 = Color3.fromRGB(255, 100, 100)
+        warn(err)
+    end
+end
+
+btn.MouseButton1Click:Connect(run)
