@@ -1,65 +1,86 @@
 -- ============================================================
--- 版本 A：按鈕式
+-- 版本 B：開關式
 -- ============================================================
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local lp = Players.LocalPlayer
 local PlayerGui = lp:WaitForChild("PlayerGui")
 
-pcall(function() local o = CoreGui:FindFirstChild("VersionAButton") if o then o:Destroy() end end)
-pcall(function() local o = PlayerGui:FindFirstChild("VersionAButton") if o then o:Destroy() end end)
+pcall(function() local o = CoreGui:FindFirstChild("VersionBSwitch") if o then o:Destroy() end end)
+pcall(function() local o = PlayerGui:FindFirstChild("VersionBSwitch") if o then o:Destroy() end end)
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "VersionAButton"
+gui.Name = "VersionBSwitch"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 2147483647
 if not pcall(function() gui.Parent = CoreGui end) then gui.Parent = PlayerGui end
 
-local btn = Instance.new("TextButton")
-btn.Size = UDim2.fromOffset(160, 42)
-btn.Position = UDim2.fromOffset(30, 180)
-btn.BackgroundColor3 = Color3.fromRGB(56, 130, 210)
-btn.Text = "按鈕版本 A"
-btn.TextColor3 = Color3.new(1, 1, 1)
-btn.TextSize = 14
-btn.Font = Enum.Font.GothamBold
-btn.AutoButtonColor = false
-btn.BorderSizePixel = 0
-btn.Parent = gui
+local W = Color3.new(1, 1, 1)
+local BK = Color3.new(0, 0, 0)
+local ELc = Color3.fromRGB(34, 34, 34)
+local GR = Color3.fromRGB(150, 150, 150)
 
-local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = btn
-local s = Instance.new("UIStroke")
-s.Color = Color3.fromRGB(120, 190, 255)
-s.Thickness = 1.5
-s.Transparency = 0.2
-s.Parent = btn
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(150, 24)
+frame.Position = UDim2.fromOffset(30, 260)
+frame.BackgroundTransparency = 1
+frame.Active = true
+frame.Parent = gui
 
-local status = Instance.new("TextLabel")
-status.Size = UDim2.fromOffset(160, 20)
-status.Position = UDim2.fromOffset(30, 226)
-status.BackgroundTransparency = 1
-status.Text = "尚未執行"
-status.TextColor3 = Color3.fromRGB(180, 200, 220)
-status.TextSize = 12
-status.Font = Enum.Font.Gotham
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.Parent = gui
+local box = Instance.new("TextButton")
+box.Size = UDim2.fromOffset(16, 16)
+box.Position = UDim2.new(0, 3, 0.5, -8)
+box.BackgroundColor3 = ELc
+box.Text = ""
+box.AutoButtonColor = false
+box.BorderSizePixel = 0
+box.Parent = frame
+local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 4); bc.Parent = box
 
-local function run()
-    status.Text = "執行中..."
-    status.TextColor3 = Color3.fromRGB(255, 220, 100)
-    local ok, err = pcall(function()
-        print("按鈕版本 A 被按下")
-    end)
-    if ok then
-        status.Text = "已執行 ✓"
-        status.TextColor3 = Color3.fromRGB(120, 255, 140)
+local boxStroke = Instance.new("UIStroke")
+boxStroke.Color = GR
+boxStroke.Thickness = 1
+boxStroke.Transparency = 0.5
+boxStroke.Parent = box
+
+local label = Instance.new("TextLabel")
+label.Size = UDim2.new(1, -26, 1, 0)
+label.Position = UDim2.new(0, 24, 0, 0)
+label.BackgroundTransparency = 1
+label.Text = "開關版本 B"
+label.TextColor3 = W
+label.TextSize = 11
+label.Font = Enum.Font.Gotham
+label.TextXAlignment = Enum.TextXAlignment.Left
+label.Parent = frame
+
+local running = false
+
+local function refresh()
+    if running then
+        box.BackgroundColor3 = W
+        box.Text = "✓"
+        box.TextColor3 = BK
+        box.TextSize = 11
+        box.Font = Enum.Font.GothamBold
+        boxStroke.Color = W
+        boxStroke.Transparency = 0
     else
-        status.Text = "執行失敗"
-        status.TextColor3 = Color3.fromRGB(255, 100, 100)
-        warn(err)
+        box.BackgroundColor3 = ELc
+        box.Text = ""
+        boxStroke.Color = GR
+        boxStroke.Transparency = 0.5
     end
 end
+refresh()
 
-btn.MouseButton1Click:Connect(run)
+box.MouseButton1Click:Connect(function()
+    running = not running
+    refresh()
+    if running then
+        print("開關版本 B：開啟")
+    else
+        print("開關版本 B：關閉")
+    end
+end)
