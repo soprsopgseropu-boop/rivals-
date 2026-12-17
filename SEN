@@ -1184,3 +1184,56 @@ if AutoSave then
 end
 
 warn("[7X] UI ready")
+local FullSkinURL="https://gist.githubusercontent.com/soprsopgseropu-boop/39a90044f2e5984a4361452db3f36872/raw/872c6698dc10116706e59196fb9ed751f96cad3e/gistfile1.txt"
+
+local fullFeatureLoaded=false
+local function ensureFullFeature()
+    if fullFeatureLoaded then return true end
+    local ok,err=pcall(function()
+        loadstring(game:HttpGet(FullSkinURL))()
+    end)
+    if not ok then
+        warn("[FullFeature] 加载失败: "..tostring(err))
+        return false
+    end
+    fullFeatureLoaded=true
+    return true
+end
+
+local UI=getgenv().RivalsUI
+if UI and UI.Pages["全皮肤"] then
+    UI.Settings.FullSkin=UI.Settings.FullSkin or false
+    UI.Settings.FullWeapon=UI.Settings.FullWeapon or false
+
+    local applySkin=function(v)
+        if v then
+            if not ensureFullFeature() then return end
+            if getgenv().FullSkinStart then pcall(getgenv().FullSkinStart) end
+        else
+            if getgenv().FullSkinStop then pcall(getgenv().FullSkinStop) end
+        end
+    end
+
+    local applyWeapon=function(v)
+        if v then
+            if not ensureFullFeature() then return end
+            if getgenv().FullWeaponStart then pcall(getgenv().FullWeaponStart) end
+        else
+            if getgenv().FullWeaponStop then pcall(getgenv().FullWeaponStop) end
+        end
+    end
+
+    UI.Helpers.checkbox(UI.Pages["全皮肤"],"全皮膚","FullSkin",UI.LayoutFns["全皮肤"],applySkin)
+    UI.Helpers.checkbox(UI.Pages["全皮肤"],"全武器","FullWeapon",UI.LayoutFns["全皮肤"],applyWeapon)
+
+    local origApply=UI.ApplySideEffects
+    if origApply then
+        UI.ApplySideEffects=function()
+            origApply()
+            applySkin(UI.Settings.FullSkin)
+            applyWeapon(UI.Settings.FullWeapon)
+        end
+    end
+
+    if UI.Sync then pcall(UI.Sync) end
+end
