@@ -35,6 +35,7 @@ local Settings={
     LevelValue=999,
     WinStreakSpoof=false,
     WinStreakValue=999,
+    LagClear=false,
 }
 
 local Sounds={
@@ -899,18 +900,8 @@ local function lagDisable()
 end
 
 local L6=newLayout()
-makeButton(pgs[6],"減卡頓",L6,function(b)
-    if LagClear.active then
-        lagDisable()
-        b.Text="減卡頓"
-        b.BackgroundColor3=ELc
-        b.TextColor3=W
-    else
-        lagEnable()
-        b.Text="減卡頓 ✓"
-        b.BackgroundColor3=W
-        b.TextColor3=BK
-    end
+makeCheckbox(pgs[6],"減卡頓","LagClear",L6,function(v)
+    if v then lagEnable() else lagDisable() end
 end)
 
 local L7=newLayout()
@@ -925,6 +916,21 @@ gr(presetBtn)
 rp(presetBtn)
 n("UIStroke",{Color=GR,Thickness=1,Transparency=.5},presetBtn)
 local function refreshPresetBtn() presetBtn.Text="▽ "..SaveData.current end
+
+local function refreshAllUI()
+    for _,fn in pairs(checkboxUpd) do
+        pcall(fn)
+    end
+    if yyHolder then
+        yyHolder.Visible=Settings.BackStab
+    end
+end
+
+local function applySideEffects()
+    if Settings.LagClear then lagEnable() else lagDisable() end
+    if Settings.WallHack then refreshWall() else clearWall() end
+end
+
 presetBtn.MouseButton1Click:Connect(function()
     local old=g:FindFirstChild("SavePresetPopup")
     if old then old:Destroy() return end
@@ -945,6 +951,8 @@ presetBtn.MouseButton1Click:Connect(function()
             SaveData.current=name
             applySnapshot(SaveData.presets[name])
             refreshPresetBtn()
+            refreshAllUI()
+            applySideEffects()
             savePresetFile()
             pop:Destroy()
         end)
@@ -1044,6 +1052,9 @@ end,W)
 autoSaveBtn.Text="自動儲存："..(AutoSave and "開" or "關")
 autoSaveBtn.BackgroundColor3=AutoSave and W or ELc
 autoSaveBtn.TextColor3=AutoSave and BK or W
+
+refreshAllUI()
+applySideEffects()
 
 local hc=0
 local hf=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(150,66),Position=UDim2.fromScale(.5,.5),BackgroundColor3=BG,BorderSizePixel=0,Visible=false,ZIndex=Z},g)
@@ -1146,6 +1157,8 @@ getgenv().RivalsUI={
     Notify=ts,
     Sync=syncCurrentPreset,
     NewLayout=newLayout,
+    RefreshAllUI=refreshAllUI,
+    ApplySideEffects=applySideEffects,
 }
 for i=1,NP do
     getgenv().RivalsUI.Pages[tabNames[i]]=pgs[i]
