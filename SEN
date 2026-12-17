@@ -428,11 +428,15 @@ local function makeDropdown(parent,text,options,settingKey,L,onChange)
         local old=g:FindFirstChild("dropdownList")
         if old then old:Destroy() end
         local opts=type(options)=="function" and options() or options
-        local lf=n("Frame",{Name="dropdownList",Size=UDim2.fromOffset(btn.AbsoluteSize.X,#opts*26),Position=UDim2.fromOffset(btn.AbsolutePosition.X,btn.AbsolutePosition.Y+btn.AbsoluteSize.Y+2),BackgroundColor3=HB,BorderSizePixel=0,ZIndex=Z},g)
+        local maxH=math.min(#opts*26,130)
+        local lf=n("ScrollingFrame",{Name="dropdownList",Size=UDim2.fromOffset(btn.AbsoluteSize.X,maxH),Position=UDim2.fromOffset(btn.AbsolutePosition.X,btn.AbsolutePosition.Y+btn.AbsoluteSize.Y+2),BackgroundColor3=HB,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=2,ScrollBarImageColor3=W,ScrollBarImageTransparency=.4,ClipsDescendants=true,ZIndex=Z},g)
         rc(lf,8)
         n("UIStroke",{Color=GR,Thickness=1,Transparency=.3},lf)
+        n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf)
+        n("UIPadding",{PaddingTop=UDim.new(0,2),PaddingBottom=UDim.new(0,2),PaddingLeft=UDim.new(0,2),PaddingRight=UDim.new(0,2)},lf)
         for i,opt in ipairs(opts) do
-            local o=n("TextButton",{Size=UDim2.new(1,0,0,24),Position=UDim2.fromOffset(0,(i-1)*26),BackgroundColor3=ELc,Text=tostring(opt),TextColor3=W,Font=Enum.Font.Gotham,TextSize=11,BorderSizePixel=0,AutoButtonColor=true,ZIndex=Z},lf)
+            local o=n("TextButton",{Size=UDim2.new(1,-4,0,24),BackgroundColor3=ELc,Text=tostring(opt),TextColor3=W,Font=Enum.Font.Gotham,TextSize=11,BorderSizePixel=0,AutoButtonColor=true,LayoutOrder=i,ZIndex=Z+1},lf)
+            rc(o,4)
             o.Activated:Connect(function()
                 Settings[settingKey]=opt
                 btn.Text=text.."："..tostring(opt)
@@ -1178,3 +1182,5 @@ end
 if AutoSave then
     syncCurrentPreset()
 end
+
+warn("[7X] UI ready")
