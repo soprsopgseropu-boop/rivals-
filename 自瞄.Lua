@@ -83,12 +83,11 @@ local function isAirborne()
 end
 
 -- ===================== 5 点边缘采样（头×3 + 双手 + 双腿） =====================
--- 每次调用都重新读取 BasePart.CFrame / Size，自动跟随敌人转身、抬手、倒地
+-- 权重越小越优先：头部 1/2/3 永远最高优先
 local function get5PointEdges(char)
     local points = {}
     if not char then return points end
 
-    -- 头部 3 个边缘：顶、左、右
     local head = char:FindFirstChild("Head")
     if head and head:IsA("BasePart") then
         local cf, sz = head.CFrame, head.Size
@@ -109,7 +108,6 @@ local function get5PointEdges(char)
         }
     end
 
-    -- R6 / R15 雙手
     local leftArm = char:FindFirstChild("Left Arm") or char:FindFirstChild("LeftUpperArm")
     if leftArm and leftArm:IsA("BasePart") then
         local cf, sz = leftArm.CFrame, leftArm.Size
@@ -129,7 +127,6 @@ local function get5PointEdges(char)
         }
     end
 
-    -- R6 / R15 雙腿
     local leftLeg = char:FindFirstChild("Left Leg") or char:FindFirstChild("LeftUpperLeg")
     if leftLeg and leftLeg:IsA("BasePart") then
         local cf, sz = leftLeg.CFrame, leftLeg.Size
@@ -152,8 +149,8 @@ local function get5PointEdges(char)
     return points
 end
 
--- 實時取得：從 origin 到敵人當前真實身體的最佳可命中邊緣點
--- 每次呼叫都重新讀 Character 下 BasePart 的 CFrame/Size，零緩存
+-- 實時取得：從 origin 到敵人當前真實身體的最佳可命中點
+-- 頭部 3 點最優先；若只可見身體，則把瞄準點往頭部方向偏移（不超過頭頂）
 local function getBestRealAimPoint(char, origin)
     if not char or not origin then return nil end
     local points = get5PointEdges(char)
@@ -172,13 +169,39 @@ local function getBestRealAimPoint(char, origin)
         end
     end
 
-    if best then
-        return best.pos, best.part, best.isHead
+    if not best then return nil end
+
+    -- 頭部命中：直接回傳
+    if best.isHead then
+        return best.pos, best.part, true
     end
-    return nil
+
+    -- 身體命中：把瞄準點往頭部方向偏移（上限不超過頭頂）
+    local head = char:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        local headTopY = head.Position.Y + head.Size.Y * 0.5
+        local toHead = head.Position - best.pos
+        if toHead.Magnitude > 0.5 then
+            local offset = toHead.Unit * (toHead.Magnitude * 0.6)
+            local newPos = best.pos + offset
+            -- Y 不可超過頭頂
+            if newPos.Y > headTopY then
+                newPos = Vector3.new(newPos.X, headTopY, newPos.Z)
+            end
+            -- 驗證偏移後路徑仍命中目標（避免偏移到空中或牆上）
+            local odv = newPos - origin
+            if odv.Magnitude > 0.5 then
+                local ores = Workspace:Raycast(origin, odv, rq)
+                if ores and (ores.Instance == char or ores.Instance:IsDescendantOf(char)) then
+                    return newPos, best.part, best.isHead
+                end
+            end
+        end
+    end
+
+    return best.pos, best.part, best.isHead
 end
 
--- 最終嚴格驗證：路徑上不得命中非目標物
 local function pathClear(origin, pos, targetChar)
     local dv = pos - origin
     if dv.Magnitude < 1 then return false end
@@ -188,7 +211,7 @@ local function pathClear(origin, pos, targetChar)
     return inst == targetChar or inst:IsDescendantOf(targetChar)
 end
 
--- ===================== 防武士刀（保留 + 加強實時性） =====================
+-- ===================== 防武士刀（保留 + 實時） =====================
 
 local katanaUntil = setmetatable({}, {__mode="k"})
 local function markKatana(plr, dur)
@@ -214,7 +237,6 @@ local function looksLikeKatana(obj)
     return obj.Name:lower():find("katana", 1, true) ~= nil
 end
 
--- 實時檢測：不依賴緩存，每次呼叫都直接問 FighterController + 掃描 Character
 local function enemyHasKatana(plr)
     if not plr then return false end
     if FighterController then
@@ -253,7 +275,6 @@ local function enemyHasKatana(plr)
     return false
 end
 
--- 全敵實時掃描：回傳最近武士刀敵人的距離
 local function nearestKatanaDistance(excludePlr)
     local myRoot = rt()
     if not myRoot then return math.huge end
@@ -438,8 +459,6 @@ local function ok(p, m)
     return true
 end
 
--- ===================== 敵人移動狀態（只用於目標評分） =====================
-
 local enemyState = setmetatable({}, {__mode="k"})
 
 local function updateEnemyState(plr)
@@ -511,8 +530,6 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
     return false
 end
 
--- ===================== 目標選擇（5 點邊緣實時採樣） =====================
-
 local function pickTargetFromOrigin(origin)
     local m = tid(lp)
     local myRoot = rt()
@@ -576,7 +593,6 @@ local function cown(on)
     end
 end
 
--- 跳躍時用角色位置為相機原點，避免相機漂移
 local function look(cam, tp)
     local cpos
     if isAirborne() then
@@ -590,7 +606,6 @@ local function look(cam, tp)
     cam.CFrame = CFrame.lookAt(cpos, tp)
 end
 
--- 跳躍時凍結角色旋轉，避免空中亂轉
 local function fc(tp)
     local r, h = rt(), hm()
     if not (r and h) then return end
@@ -631,8 +646,6 @@ local function setAimTarget(t, pos, part, isHead, fireStopped, origin)
     X.allKatana = fireStopped
 end
 
--- ===================== 相機/角色跟瞄（每幀 5 點實時採樣） =====================
-
 local function updateAim(dt)
     if AIM_DEAD or not RUNNING or not S.on then
         if X.co or X.lk then rel() cown(false) end
@@ -663,7 +676,6 @@ local function updateAim(dt)
     local t = X.target
     if t and (not t.Character or not alv(t.Character)) then t = nil end
 
-    -- 每幀對當前目標做 5 點邊緣實時採樣（頭×3 + 雙手 + 雙腿）
     local pos, part, isHead = nil, nil, nil
     if t then
         pos, part, isHead = getBestRealAimPoint(t.Character, primaryOrigin)
@@ -672,7 +684,6 @@ local function updateAim(dt)
         end
     end
 
-    -- 目標不可見 → 立即重掃
     if not pos then
         if now - X.lastPick > 0.04 then
             X.lastPick = now
@@ -719,7 +730,6 @@ local function ensureMeleeWeapon()
 end
 
 local function shouldSwitchToMelee()
-    -- 實時檢查，不用緩存
     if nearestKatanaDistance() < 40 then return true end
     if countKatanaNear(S.katanaRange) >= 2 then return true end
     return false
@@ -767,8 +777,6 @@ addConn(RunService.Heartbeat:Connect(function()
         end
     end
 end))
-
--- ===================== 射擊（每次射擊前實時 5 點採樣 + 實時防武士刀） =====================
 
 local rageLastFire = 0
 
@@ -836,15 +844,12 @@ local function tryFire()
     local distToEnemy = enemyRoot and (enemyRoot.Position - myRoot.Position).Magnitude or 9999
     if distToEnemy < 3 then return end
 
-    -- ============ 實時防武士刀檢查（每次射擊前，不依賴緩存） ============
     if myClass == "Gun" then
-        -- 1. 當前目標是否有武士刀
         if enemyHasKatana(t) then
             markKatana(t, 1.5)
             rageLastFire = tick() + 0.15
             return
         end
-        -- 2. 是否有其他敵人拿著武士刀靠近
         if nearestKatanaDistance(t) < S.katanaRange then
             rageLastFire = tick() + 0.12
             return
@@ -852,7 +857,6 @@ local function tryFire()
     end
     if X.allKatana and myClass == "Gun" then return end
 
-    -- ============ 射擊 ============
     setAimTarget(t, curPos, curPart, isHead, X.allKatana, primaryOrigin)
 
     rageLastFire = tick()
