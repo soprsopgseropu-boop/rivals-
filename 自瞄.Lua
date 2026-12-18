@@ -103,8 +103,6 @@ local function isAirborne()
     return st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall
 end
 
--- ===================== 玩家速度 + 貼牆檢測 =====================
-
 local playerState = {
     lastPos = Vector3.zero, lastT = 0,
     vel = Vector3.zero, speed = 0, prevSpeed = 0,
@@ -156,29 +154,25 @@ local function isPlayerBlocked()
     return false
 end
 
--- ===================== 嚴格可見性驗證 =====================
-
 local function strictRayVisible(origin, pos, targetChar)
     local dv = pos - origin
     local dist = dv.Magnitude
     if dist < 0.5 then return true end
     local res = Workspace:Raycast(origin, dv, rq)
-    if not res then return true end
+    if not res then return false end
     local inst = res.Instance
     return inst == targetChar or inst:IsDescendantOf(targetChar)
 end
-
--- ===================== 取樣點生成 =====================
 
 local function getHeadSamplePoints(head)
     if not head or not head:IsA("BasePart") then return {} end
     local cf, sz = head.CFrame, head.Size
     return {
-        {pos = (cf * CFrame.new(0, sz.Y * 0.45, 0)).Position, weight = 1},
-        {pos = (cf * CFrame.new(-sz.X * 0.42, 0, 0)).Position, weight = 2},
-        {pos = (cf * CFrame.new(sz.X * 0.42, 0, 0)).Position, weight = 3},
-        {pos = (cf * CFrame.new(0, -sz.Y * 0.4, 0)).Position, weight = 4},
-        {pos = (cf * CFrame.new(0, 0, sz.Z * 0.4)).Position, weight = 5},
+        {pos = cf.Position, weight = 1},
+        {pos = (cf * CFrame.new(0, sz.Y * 0.35, 0)).Position, weight = 2},
+        {pos = (cf * CFrame.new(-sz.X * 0.42, 0, 0)).Position, weight = 3},
+        {pos = (cf * CFrame.new(sz.X * 0.42, 0, 0)).Position, weight = 4},
+        {pos = (cf * CFrame.new(0, -sz.Y * 0.4, 0)).Position, weight = 5},
     }
 end
 
@@ -247,15 +241,12 @@ local function getBestRealAimPoint(char, origin)
     end
     if not bestBody then return nil end
 
-    if head and head:IsA("BasePart") then
-        local headTopY = head.Position.Y + head.Size.Y * 0.5
-        local toHead = head.Position - bestBody.pos
-        if toHead.Magnitude > 0.5 then
-            local offset = toHead.Unit * (toHead.Magnitude * 0.6)
-            local newPos = bestBody.pos + offset
-            if newPos.Y > headTopY then
-                newPos = Vector3.new(newPos.X, headTopY, newPos.Z)
-            end
+    local torso = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+    if torso and torso:IsA("BasePart") then
+        local toTorso = torso.Position - bestBody.pos
+        local horiz = Vector3.new(toTorso.X, 0, toTorso.Z)
+        if horiz.Magnitude > 0.01 then
+            local newPos = bestBody.pos + horiz.Unit * (horiz.Magnitude * 0.5)
             if strictRayVisible(origin, newPos, char) then
                 return newPos, bestBody.part, false
             end
@@ -264,8 +255,6 @@ local function getBestRealAimPoint(char, origin)
 
     return bestBody.pos, bestBody.part, false
 end
-
--- ===================== 防武士刀（滞回 + cooldown 修复） =====================
 
 local katanaUntil = setmetatable({}, {__mode="k"})
 local function markKatana(plr, dur)
@@ -286,7 +275,6 @@ local function looksLikeKatana(obj)
     return obj.Name:lower():find("katana", 1, true) ~= nil
 end
 
--- 增强版：加入 isKatanaActive fallback
 local function enemyHasKatana(plr)
     if not plr then return false end
     if FighterController then
@@ -301,7 +289,6 @@ local function enemyHasKatana(plr)
                         if cls == "Melee" and name:find("katana", 1, true) then
                             return true
                         end
-                        -- FighterController 说有其他装备 → 不是刀客
                         return false
                     end
                     break
@@ -324,7 +311,6 @@ local function enemyHasKatana(plr)
             end
         end
     end
-    -- Fallback: 最近 1.5 秒觸發過武士刀事件
     return isKatanaActive(plr)
 end
 
@@ -507,8 +493,6 @@ local function ok(p, m)
     return true
 end
 
--- ===================== 敵人狀態 =====================
-
 local enemyState = setmetatable({}, {__mode="k"})
 
 local function updateEnemyState(plr)
@@ -578,8 +562,6 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
     return false
 end
 
--- ===================== 目標選擇 =====================
-
 local function pickTargetFromOrigin(origin)
     local m = tid(lp)
     local myRoot = rt()
@@ -604,7 +586,6 @@ local function pickTargetFromOrigin(origin)
     end
     table.sort(cands, function(a, b) return a.d < b.d end)
 
-    -- 第一輪：頭部 5 邊緣絕對優先
     for i = 1, #cands do
         local c = cands[i]
         local char = c.p.Character
@@ -627,7 +608,6 @@ local function pickTargetFromOrigin(origin)
         end
     end
 
-    -- 第二輪：身體
     local best = nil
     for i = 1, #cands do
         local c = cands[i]
@@ -747,8 +727,6 @@ local function setAimTarget(t, pos, part, isHead, origin)
     aimCache.origin = origin
 end
 
--- ===================== 每幀跟瞄 =====================
-
 local function updateAim(dt)
     if AIM_DEAD or not RUNNING or not S.on then
         if X.co or X.lk then rel() cown(false) end
@@ -833,8 +811,6 @@ local function updateAim(dt)
     rel() cown(false)
 end
 
--- ===================== 武器切換（滞回 + cooldown） =====================
-
 local katanaWatch = {
     switched = false,
     originalSlot = nil,
@@ -859,14 +835,11 @@ local function ensureMeleeWeapon()
     return false
 end
 
--- 滞回判断：切近战 < 55 / 恢复枪 > 85 / 2+ 刀客在 100 内
 local function shouldSwitchToMelee()
     local nearest = nearestKatanaDistance()
     if katanaWatch.switched then
-        -- 已近战：距离够远才恢复
         return nearest <= S.exitMeleeDist
     else
-        -- 当前持枪：接近才切
         if nearest <= S.enterMeleeDist then return true end
         if countKatanaNear(S.katanaRange) >= 2 then return true end
         return false
@@ -927,8 +900,6 @@ addConn(RunService.Heartbeat:Connect(function()
     end
 end))
 
--- ===================== 射擊 =====================
-
 local rageLastFire = 0
 
 local function tryFire()
@@ -936,7 +907,6 @@ local function tryFire()
     if tick() < reloadPauseUntil then return end
     if isPlayerBlocked() then clearAim(); return end
 
-    -- 【关键】已切近战：完全不执行射击流程
     if katanaWatch.switched then return end
 
     if tick() - rageLastFire < S.fireCooldown then return end
@@ -1005,15 +975,12 @@ local function tryFire()
     local distToEnemy = enemyRoot and (enemyRoot.Position - myRoot.Position).Magnitude or 9999
     if distToEnemy < 3 then return end
 
-    -- ============ 防武士刀（精準化） ============
     if myClass == "Gun" then
-        -- 1. 目标本身就是刀客 → 立刻停射
         if enemyHasKatana(t) then
             markKatana(t, 1.5)
             rageLastFire = tick() + 0.15
             return
         end
-        -- 2. 极近距离有刀客（50 studs）→ 停射，等待切近战
         if nearestKatanaDistance(t) < S.nearKatanaBlock then
             rageLastFire = tick() + 0.12
             return
@@ -1063,7 +1030,6 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
--- ===================== GUI =====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "AimToggleBtn"
 gui.ResetOnSpawn = false
