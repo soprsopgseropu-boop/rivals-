@@ -30,21 +30,17 @@ local S = {
     katanaRange = 150,
     wallBlockThreshold = 1.6,
     enemySpeedSkip = 150,
-    camSmooth = 32,
-    rootSmooth = 22,
-    aimPosSmooth = 28,
-    pickInterval = 0.08,
+    camSmooth = 40,
+    rootSmooth = 30,
+    aimPosSmooth = 45,
+    pickInterval = 0.04,
+    headRescanInterval = 0.06,
 }
 
 local conns = {}
-local function addConn(c)
-    table.insert(conns, c)
-    return c
-end
+local function addConn(c) table.insert(conns, c); return c end
 local function disconnectAll()
-    for _, c in ipairs(conns) do
-        pcall(function() c:Disconnect() end)
-    end
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     table.clear(conns)
 end
 
@@ -99,9 +95,8 @@ end
 local function isAirborne()
     local h = hm()
     if not h then return false end
-    local state = h:GetState()
-    return state == Enum.HumanoidStateType.Jumping
-        or state == Enum.HumanoidStateType.Freefall
+    local st = h:GetState()
+    return st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall
 end
 
 -- ===================== 玩家速度追蹤 + 貼牆檢測 =====================
@@ -157,127 +152,123 @@ local function isPlayerBlocked()
     return false
 end
 
--- ===================== 5 點邊緣採樣 =====================
+-- ===================== 嚴格可見性驗證 =====================
 
-local function get5PointEdges(char)
-    local points = {}
-    if not char then return points end
-
-    local head = char:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then
-        local cf, sz = head.CFrame, head.Size
-        points[#points + 1] = {
-            name = "HeadTop",
-            pos = (cf * CFrame.new(0, sz.Y * 0.45, 0)).Position,
-            part = head, isHead = true, weight = 1,
-        }
-        points[#points + 1] = {
-            name = "HeadLeft",
-            pos = (cf * CFrame.new(-sz.X * 0.4, 0, 0)).Position,
-            part = head, isHead = true, weight = 2,
-        }
-        points[#points + 1] = {
-            name = "HeadRight",
-            pos = (cf * CFrame.new(sz.X * 0.4, 0, 0)).Position,
-            part = head, isHead = true, weight = 3,
-        }
-    end
-
-    local leftArm = char:FindFirstChild("Left Arm") or char:FindFirstChild("LeftUpperArm")
-    if leftArm and leftArm:IsA("BasePart") then
-        local cf, sz = leftArm.CFrame, leftArm.Size
-        points[#points + 1] = {
-            name = "LeftArm",
-            pos = (cf * CFrame.new(-sz.X * 0.45, 0, 0)).Position,
-            part = leftArm, isHead = false, weight = 10,
-        }
-    end
-    local rightArm = char:FindFirstChild("Right Arm") or char:FindFirstChild("RightUpperArm")
-    if rightArm and rightArm:IsA("BasePart") then
-        local cf, sz = rightArm.CFrame, rightArm.Size
-        points[#points + 1] = {
-            name = "RightArm",
-            pos = (cf * CFrame.new(sz.X * 0.45, 0, 0)).Position,
-            part = rightArm, isHead = false, weight = 11,
-        }
-    end
-
-    local leftLeg = char:FindFirstChild("Left Leg") or char:FindFirstChild("LeftUpperLeg")
-    if leftLeg and leftLeg:IsA("BasePart") then
-        local cf, sz = leftLeg.CFrame, leftLeg.Size
-        points[#points + 1] = {
-            name = "LeftLeg",
-            pos = (cf * CFrame.new(0, -sz.Y * 0.45, 0)).Position,
-            part = leftLeg, isHead = false, weight = 20,
-        }
-    end
-    local rightLeg = char:FindFirstChild("Right Leg") or char:FindFirstChild("RightUpperLeg")
-    if rightLeg and rightLeg:IsA("BasePart") then
-        local cf, sz = rightLeg.CFrame, rightLeg.Size
-        points[#points + 1] = {
-            name = "RightLeg",
-            pos = (cf * CFrame.new(0, -sz.Y * 0.45, 0)).Position,
-            part = rightLeg, isHead = false, weight = 21,
-        }
-    end
-
-    return points
-end
-
-local function getBestRealAimPoint(char, origin)
-    if not char or not origin then return nil end
-    local points = get5PointEdges(char)
-    if #points == 0 then return nil end
-
-    local best = nil
-    for _, p in ipairs(points) do
-        local dv = p.pos - origin
-        if dv.Magnitude > 0.5 then
-            local res = Workspace:Raycast(origin, dv, rq)
-            if not res or res.Instance == p.part or res.Instance:IsDescendantOf(char) then
-                if not best or p.weight < best.weight then
-                    best = p
-                end
-            end
-        end
-    end
-
-    if not best then return nil end
-
-    if best.isHead then
-        return best.pos, best.part, true
-    end
-
-    local head = char:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then
-        local headTopY = head.Position.Y + head.Size.Y * 0.5
-        local toHead = head.Position - best.pos
-        if toHead.Magnitude > 0.5 then
-            local offset = toHead.Unit * (toHead.Magnitude * 0.6)
-            local newPos = best.pos + offset
-            if newPos.Y > headTopY then
-                newPos = Vector3.new(newPos.X, headTopY, newPos.Z)
-            end
-            local odv = newPos - origin
-            if odv.Magnitude > 0.5 then
-                local ores = Workspace:Raycast(origin, odv, rq)
-                if ores and (ores.Instance == char or ores.Instance:IsDescendantOf(char)) then
-                    return newPos, best.part, best.isHead
-                end
-            end
-        end
-    end
-
-    return best.pos, best.part, best.isHead
-end
-
-local function pathClear(origin, pos, targetChar)
+-- 從 origin 到 pos 的射線：
+--   命中目標本身 -> true
+--   命中非目標物（牆 / 其他玩家 / 雜物）-> false
+--   完全沒命中任何東西 -> true（路徑暢通）
+local function strictRayVisible(origin, pos, targetChar)
     local dv = pos - origin
-    if dv.Magnitude < 1 then return false end
+    local dist = dv.Magnitude
+    if dist < 0.5 then return true end
     local res = Workspace:Raycast(origin, dv, rq)
     if not res then return true end
     local inst = res.Instance
     return inst == targetChar or inst:IsDescendantOf(targetChar)
+end
+
+-- ===================== 取樣點生成 =====================
+
+-- 頭部 5 邊緣點：頂 / 左 / 右 / 下 / 前，權重 1-5（絕對優先）
+local function getHeadSamplePoints(head)
+    if not head or not head:IsA("BasePart") then return {} end
+    local cf, sz = head.CFrame, head.Size
+    return {
+        {pos = (cf * CFrame.new(0, sz.Y * 0.45, 0)).Position, weight = 1},
+        {pos = (cf * CFrame.new(-sz.X * 0.42, 0, 0)).Position, weight = 2},
+        {pos = (cf * CFrame.new(sz.X * 0.42, 0, 0)).Position, weight = 3},
+        {pos = (cf * CFrame.new(0, -sz.Y * 0.4, 0)).Position, weight = 4},
+        {pos = (cf * CFrame.new(0, 0, sz.Z * 0.4)).Position, weight = 5},
+    }
+end
+
+-- 身體多點：雙手 / 軀幹 / 雙腿，權重 10-23
+local function getBodySamplePoints(char)
+    local points = {}
+    local leftArm = char:FindFirstChild("Left Arm") or char:FindFirstChild("LeftUpperArm")
+    if leftArm and leftArm:IsA("BasePart") then
+        local cf, sz = leftArm.CFrame, leftArm.Size
+        points[#points + 1] = {pos = cf.Position, part = leftArm, weight = 10}
+        points[#points + 1] = {pos = (cf * CFrame.new(-sz.X * 0.45, 0, 0)).Position, part = leftArm, weight = 11}
+    end
+    local rightArm = char:FindFirstChild("Right Arm") or char:FindFirstChild("RightUpperArm")
+    if rightArm and rightArm:IsA("BasePart") then
+        local cf, sz = rightArm.CFrame, rightArm.Size
+        points[#points + 1] = {pos = cf.Position, part = rightArm, weight = 12}
+        points[#points + 1] = {pos = (cf * CFrame.new(sz.X * 0.45, 0, 0)).Position, part = rightArm, weight = 13}
+    end
+    local torso = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+    if torso and torso:IsA("BasePart") then
+        local cf, sz = torso.CFrame, torso.Size
+        points[#points + 1] = {pos = cf.Position, part = torso, weight = 14}
+        points[#points + 1] = {pos = (cf * CFrame.new(0, sz.Y * 0.3, 0)).Position, part = torso, weight = 15}
+    end
+    local leftLeg = char:FindFirstChild("Left Leg") or char:FindFirstChild("LeftUpperLeg")
+    if leftLeg and leftLeg:IsA("BasePart") then
+        local cf, sz = leftLeg.CFrame, leftLeg.Size
+        points[#points + 1] = {pos = cf.Position, part = leftLeg, weight = 20}
+        points[#points + 1] = {pos = (cf * CFrame.new(0, -sz.Y * 0.45, 0)).Position, part = leftLeg, weight = 21}
+    end
+    local rightLeg = char:FindFirstChild("Right Leg") or char:FindFirstChild("RightUpperLeg")
+    if rightLeg and rightLeg:IsA("BasePart") then
+        local cf, sz = rightLeg.CFrame, rightLeg.Size
+        points[#points + 1] = {pos = cf.Position, part = rightLeg, weight = 22}
+        points[#points + 1] = {pos = (cf * CFrame.new(0, -sz.Y * 0.45, 0)).Position, part = rightLeg, weight = 23}
+    end
+    return points
+end
+
+-- 最佳可見射擊點：頭部 5 邊緣（絕對優先）→ 身體多點 + 往頭方向偏移
+local function getBestRealAimPoint(char, origin)
+    if not char or not origin then return nil end
+
+    -- 階段 1：頭部 5 邊緣
+    local head = char:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        local headPoints = getHeadSamplePoints(head)
+        local bestHead = nil
+        for _, p in ipairs(headPoints) do
+            if strictRayVisible(origin, p.pos, char) then
+                if not bestHead or p.weight < bestHead.weight then
+                    bestHead = p
+                end
+            end
+        end
+        if bestHead then
+            return bestHead.pos, head, true
+        end
+    end
+
+    -- 階段 2：身體多點
+    local bodyPoints = getBodySamplePoints(char)
+    local bestBody = nil
+    for _, p in ipairs(bodyPoints) do
+        if strictRayVisible(origin, p.pos, char) then
+            if not bestBody or p.weight < bestBody.weight then
+                bestBody = p
+            end
+        end
+    end
+    if not bestBody then return nil end
+
+    -- 身體命中：往頭部方向偏移 60%，不超過頭頂，偏移後仍須可見
+    if head and head:IsA("BasePart") then
+        local headTopY = head.Position.Y + head.Size.Y * 0.5
+        local toHead = head.Position - bestBody.pos
+        if toHead.Magnitude > 0.5 then
+            local offset = toHead.Unit * (toHead.Magnitude * 0.6)
+            local newPos = bestBody.pos + offset
+            if newPos.Y > headTopY then
+                newPos = Vector3.new(newPos.X, headTopY, newPos.Z)
+            end
+            if strictRayVisible(origin, newPos, char) then
+                return newPos, bestBody.part, false
+            end
+        end
+    end
+
+    return bestBody.pos, bestBody.part, false
 end
 
 -- ===================== 防武士刀 =====================
@@ -287,17 +278,12 @@ local function markKatana(plr, dur)
     if not plr then return end
     local untilT = tick() + (dur or 0.8)
     local cur = katanaUntil[plr]
-    if not cur or cur < untilT then
-        katanaUntil[plr] = untilT
-    end
+    if not cur or cur < untilT then katanaUntil[plr] = untilT end
 end
 local function isKatanaActive(plr)
     local t = katanaUntil[plr]
     if not t then return false end
-    if tick() > t then
-        katanaUntil[plr] = nil
-        return false
-    end
+    if tick() > t then katanaUntil[plr] = nil; return false end
     return true
 end
 
@@ -405,9 +391,7 @@ task.spawn(function()
         if AIM_DEAD then return end
         if not RUNNING then continue end
         for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= lp and enemyHasKatana(p) then
-                markKatana(p, 1.5)
-            end
+            if p ~= lp and enemyHasKatana(p) then markKatana(p, 1.5) end
         end
     end
 end)
@@ -467,9 +451,7 @@ end)
 local reloadPauseUntil = 0
 addConn(UIS.InputBegan:Connect(function(input, gameProcessed)
     if AIM_DEAD or gameProcessed then return end
-    if input.KeyCode == Enum.KeyCode.R then
-        reloadPauseUntil = tick() + 1.8
-    end
+    if input.KeyCode == Enum.KeyCode.R then reloadPauseUntil = tick() + 1.8 end
 end))
 
 local X = {
@@ -482,6 +464,7 @@ local X = {
     aimOrigin = nil,
     allKatana = false,
     lastPick = 0,
+    lastHeadScan = 0,
     lastSwitch = 0,
 }
 
@@ -510,9 +493,7 @@ local function tid(p)
     X.tc[p] = {r, n}
     return r
 end
-local function mate(m, o)
-    return m ~= nil and tid(o) == m
-end
+local function mate(m, o) return m ~= nil and tid(o) == m end
 local function ok(p, m)
     if not p or p.Parent ~= Players then return false end
     if S.ignoreTeam and mate(m, p) then return false end
@@ -563,9 +544,7 @@ local function countKatanaNear(range)
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= lp then
             local st = enemyState[p]
-            if st and st.hasKatana and st.dist and st.dist < range then
-                count += 1
-            end
+            if st and st.hasKatana and st.dist and st.dist < range then count = count + 1 end
         end
     end
     return count
@@ -591,9 +570,7 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
                         local proj = toK:Dot(dir)
                         if proj > 1 and proj < dist - 1 then
                             local perp = (toK - dir * proj).Magnitude
-                            if perp < 5 then
-                                return true
-                            end
+                            if perp < 5 then return true end
                         end
                     end
                 end
@@ -603,10 +580,13 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
     return false
 end
 
+-- ===================== 目標選擇：兩輪掃描（頭絕對優先） =====================
+
 local function pickTargetFromOrigin(origin)
     local m = tid(lp)
     local myRoot = rt()
     if not myRoot or not origin then return nil end
+
     local cands = {}
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= lp and ok(p, m) then
@@ -614,43 +594,61 @@ local function pickTargetFromOrigin(origin)
             local root = char and char:FindFirstChild("HumanoidRootPart")
             if root then
                 local st = enemyState[p] or {}
-                cands[#cands + 1] = {
-                    p = p,
-                    d = (root.Position - myRoot.Position).Magnitude,
-                    katana = st.hasKatana or st.katanaActive or isKatanaActive(p),
-                    speed = st.speed or 0,
-                }
+                if not (st.speed and st.speed > S.enemySpeedSkip) then
+                    cands[#cands + 1] = {
+                        p = p,
+                        d = (root.Position - myRoot.Position).Magnitude,
+                        katana = st.hasKatana or st.katanaActive or isKatanaActive(p),
+                    }
+                end
             end
         end
     end
     table.sort(cands, function(a, b) return a.d < b.d end)
 
+    -- 第一輪：頭部 5 邊緣絕對優先，任何敵人頭可見立即鎖定
+    for i = 1, #cands do
+        local c = cands[i]
+        local char = c.p.Character
+        if char and alv(char) then
+            local head = char:FindFirstChild("Head")
+            if head and head:IsA("BasePart") then
+                local headPoints = getHeadSamplePoints(head)
+                local bestHead = nil
+                for _, p in ipairs(headPoints) do
+                    if strictRayVisible(origin, p.pos, char) then
+                        if not bestHead or p.weight < bestHead.weight then
+                            bestHead = p
+                        end
+                    end
+                end
+                if bestHead then
+                    return c.p, bestHead.pos, head, true
+                end
+            end
+        end
+    end
+
+    -- 第二輪：身體
     local best = nil
     for i = 1, #cands do
         local c = cands[i]
         local char = c.p.Character
         if char and alv(char) then
-            if not (c.speed and c.speed > S.enemySpeedSkip) then
-                local pos, part, isHead = getBestRealAimPoint(char, origin)
-                if pos then
-                    local score = c.d
-                    if c.katana and c.d < 60 then score = score * 0.5 end
-                    if isHead then score = score * 0.9 end
-                    if not best or score < best.score then
-                        best = {
-                            p = c.p, pos = pos, part = part,
-                            isHead = isHead, d = c.d, katana = c.katana,
-                            score = score,
-                        }
-                    end
-                    if best and best.d < 30 and best.isHead then break end
+            local pos, part, isHead = getBestRealAimPoint(char, origin)
+            if pos then
+                local score = c.d
+                if c.katana and c.d < 60 then score = score * 0.5 end
+                if not best or score < best.score then
+                    best = {
+                        p = c.p, pos = pos, part = part,
+                        isHead = isHead, d = c.d, score = score,
+                    }
                 end
             end
         end
     end
-    if best then
-        return best.p, best.pos, best.part, best.isHead
-    end
+    if best then return best.p, best.pos, best.part, best.isHead end
     return nil
 end
 
@@ -667,7 +665,7 @@ local function smoothAimPos(t, targetPos, dt)
         aimSmooth.pos = targetPos
         return targetPos
     end
-    local alpha = math.clamp(dt * S.aimPosSmooth, 0.3, 0.95)
+    local alpha = math.clamp(dt * S.aimPosSmooth, 0.4, 0.97)
     aimSmooth.pos = aimSmooth.pos:Lerp(targetPos, alpha)
     return aimSmooth.pos
 end
@@ -690,7 +688,6 @@ local function cown(on)
     end
 end
 
--- 相機平滑旋轉（不硬 snap）
 local function lookSmooth(cam, tp, dt)
     if not cam or not tp then return end
     local cpos
@@ -705,12 +702,10 @@ local function lookSmooth(cam, tp, dt)
     if dir.Magnitude < 0.1 then return end
     local desired = CFrame.lookAt(Vector3.zero, dir)
     local cur = cam.CFrame.Rotation
-    local alpha = math.clamp(dt * S.camSmooth, 0.3, 0.98)
-    local newRot = cur:Lerp(desired, alpha)
-    cam.CFrame = CFrame.new(cpos) * newRot
+    local alpha = math.clamp(dt * S.camSmooth, 0.4, 0.98)
+    cam.CFrame = CFrame.new(cpos) * cur:Lerp(desired, alpha)
 end
 
--- 角色朝向平滑（跳躍時凍結）
 local function fcSmooth(tp, dt)
     local r, h = rt(), hm()
     if not (r and h) then return end
@@ -722,9 +717,8 @@ local function fcSmooth(tp, dt)
     if dir.Magnitude < 0.1 then return end
     local desired = CFrame.lookAt(Vector3.zero, dir)
     local cur = r.CFrame.Rotation
-    local alpha = math.clamp(dt * S.rootSmooth, 0.2, 0.9)
-    local newRot = cur:Lerp(desired, alpha)
-    r.CFrame = CFrame.new(p) * newRot
+    local alpha = math.clamp(dt * S.rootSmooth, 0.3, 0.9)
+    r.CFrame = CFrame.new(p) * cur:Lerp(desired, alpha)
 end
 
 local function rel()
@@ -769,23 +763,13 @@ local function updateAim(dt)
     local cam = Workspace.CurrentCamera
     local myChar = lp.Character
     if not myChar or not alv(myChar) then
-        clearAim()
-        X.allKatana = false
-        rel() cown(false)
-        return
+        clearAim(); X.allKatana = false; rel() cown(false); return
     end
     local myRoot = rt()
-    if not myRoot then
-        clearAim()
-        rel() cown(false)
-        return
-    end
+    if not myRoot then clearAim(); rel() cown(false); return end
 
     if isPlayerBlocked() then
-        clearAim()
-        X.allKatana = false
-        rel() cown(false)
-        return
+        clearAim(); X.allKatana = false; rel() cown(false); return
     end
 
     X.allKatana = (countKatanaNear(S.katanaRange) >= 2)
@@ -799,6 +783,8 @@ local function updateAim(dt)
     if t and (not t.Character or not alv(t.Character)) then t = nil end
 
     local pos, part, isHead = nil, nil, nil
+
+    -- 優先：對當前目標實時採樣（頭 5 邊緣 -> 身體）
     if t then
         pos, part, isHead = getBestRealAimPoint(t.Character, primaryOrigin)
         if not pos then
@@ -806,6 +792,7 @@ local function updateAim(dt)
         end
     end
 
+    -- 當前目標無可見點 / 沒有目標：立即重新掃描所有敵人（頭優先）
     if not pos then
         if now - X.lastPick > S.pickInterval then
             X.lastPick = now
@@ -815,6 +802,29 @@ local function updateAim(dt)
             end
             if nt and npos then
                 t, pos, part, isHead = nt, npos, npart, nhead
+            end
+        end
+    end
+
+    -- 定期檢查其他敵人頭部是否突然可見（比當前目標更好）
+    if now - X.lastHeadScan > S.headRescanInterval then
+        X.lastHeadScan = now
+        if t and t.Character and alv(t.Character) then
+            local curHead = t.Character:FindFirstChild("Head")
+            local curHeadVisible = false
+            if curHead and curHead:IsA("BasePart") then
+                for _, p in ipairs(getHeadSamplePoints(curHead)) do
+                    if strictRayVisible(primaryOrigin, p.pos, t.Character) then
+                        curHeadVisible = true
+                        break
+                    end
+                end
+            end
+            if not curHeadVisible then
+                local nt, npos, npart, nhead = pickTargetFromOrigin(primaryOrigin)
+                if nt and nhead then
+                    t, pos, part, isHead = nt, npos, npart, nhead
+                end
             end
         end
     end
@@ -874,10 +884,8 @@ addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD then return end
     updatePlayerState()
     if RUNNING and S.on and isPlayerBlocked() then
-        clearAim()
-        X.allKatana = false
-        pcall(rel)
-        pcall(cown, false)
+        clearAim(); X.allKatana = false
+        pcall(rel); pcall(cown, false)
         return
     end
 
@@ -888,29 +896,24 @@ addConn(RunService.Heartbeat:Connect(function()
             if p ~= lp then updateEnemyState(p) end
         end
     end
-    if not RUNNING or not S.on then
-        restoreMeleeWeapon()
-        return
-    end
+    if not RUNNING or not S.on then restoreMeleeWeapon(); return end
+
     local lf = FighterController and FighterController.LocalFighter
     if not lf then return end
     local cur = lf.EquippedItem
     local curClass = cur and ((cur.Info and cur.Info.Class) or cur.Class)
-    local shouldSwitch = shouldSwitchToMelee()
-    if shouldSwitch then
+    if shouldSwitchToMelee() then
         if curClass ~= "Melee" and not katanaWatch.switched then
             katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
             ensureMeleeWeapon()
             katanaWatch.switched = true
         end
     else
-        if katanaWatch.switched then
-            restoreMeleeWeapon()
-        end
+        if katanaWatch.switched then restoreMeleeWeapon() end
     end
 end))
 
--- ===================== 射擊（用原始 pos，不用平滑後的） =====================
+-- ===================== 射擊（每發完整重採樣 + strict 驗證） =====================
 
 local rageLastFire = 0
 
@@ -918,10 +921,7 @@ local function tryFire()
     if AIM_DEAD or not RUNNING or not S.on then return end
     if tick() < reloadPauseUntil then return end
 
-    if isPlayerBlocked() then
-        clearAim()
-        return
-    end
+    if isPlayerBlocked() then clearAim(); return end
 
     if tick() - rageLastFire < S.fireCooldown then return end
 
@@ -952,11 +952,12 @@ local function tryFire()
 
     local t = X.target
     local curPos, curPart, isHead = nil, nil, nil
+
+    -- 每發射前：對當前目標完整重採樣（頭 5 邊緣優先 -> 身體）
     if t and t.Character and alv(t.Character) then
         local est = enemyState[t]
         if est and est.speed and est.speed > S.enemySpeedSkip then
-            rageLastFire = tick() + 0.05
-            return
+            rageLastFire = tick() + 0.05; return
         end
         curPos, curPart, isHead = getBestRealAimPoint(t.Character, primaryOrigin)
         if not curPos then
@@ -965,6 +966,7 @@ local function tryFire()
         end
     end
 
+    -- 當前目標當下完全不可見 → 完整重新掃描所有敵人（頭優先）
     if not curPos then
         local nt, npos, npart, nhead = pickTargetFromOrigin(primaryOrigin)
         if not nt then
@@ -980,8 +982,9 @@ local function tryFire()
 
     if not t or not curPos or not t.Character then return end
 
-    if not pathClear(primaryOrigin, curPos, t.Character) then
-        rageLastFire = tick() + 0.04
+    -- 最終嚴格驗證：射線必須「真實命中目標本身」
+    if not strictRayVisible(primaryOrigin, curPos, t.Character) then
+        rageLastFire = tick() + 0.02
         return
     end
 
@@ -992,12 +995,10 @@ local function tryFire()
     if myClass == "Gun" then
         if enemyHasKatana(t) then
             markKatana(t, 1.5)
-            rageLastFire = tick() + 0.15
-            return
+            rageLastFire = tick() + 0.15; return
         end
         if nearestKatanaDistance(t) < S.katanaRange then
-            rageLastFire = tick() + 0.12
-            return
+            rageLastFire = tick() + 0.12; return
         end
     end
     if X.allKatana and myClass == "Gun" then return end
@@ -1041,8 +1042,7 @@ end)
 
 addConn(lp.CharacterAdded:Connect(function()
     if AIM_DEAD then return end
-    clearAim()
-    X.allKatana = false
+    clearAim(); X.allKatana = false
     rel() cown(false)
 end))
 
@@ -1092,8 +1092,7 @@ local function pauseCleanup()
     RUNNING = false
     clearAim()
     X.allKatana = false
-    pcall(rel)
-    pcall(cown, false)
+    pcall(rel); pcall(cown, false)
     restoreMeleeWeapon()
     reloadPauseUntil = 0
     refreshBtn()
@@ -1113,9 +1112,7 @@ local function destroyAll()
     RUNNING = false
     S.on = false
 
-    pcall(function()
-        RunService:UnbindFromRenderStep("PrecisionAimView")
-    end)
+    pcall(function() RunService:UnbindFromRenderStep("PrecisionAimView") end)
     pcall(function()
         local cam = Workspace.CurrentCamera
         if cam and X.co then cam.CameraType = X.ct or Enum.CameraType.Custom end
@@ -1124,11 +1121,8 @@ local function destroyAll()
         local h = hm()
         if h and X.lk then h.AutoRotate = X.sa end
     end)
-    X.co = false
-    X.lk = false
-    X.target = nil
-    X.aimPos = nil
-    X.aimOrigin = nil
+    X.co = false; X.lk = false
+    X.target = nil; X.aimPos = nil; X.aimOrigin = nil
     X.allKatana = false
     restoreMeleeWeapon()
     disconnectAll()
@@ -1153,11 +1147,7 @@ refreshBtn()
 
 btn.MouseButton1Click:Connect(function()
     if AIM_DEAD then return end
-    if S.on and RUNNING then
-        pauseCleanup()
-    else
-        startAim()
-    end
+    if S.on and RUNNING then pauseCleanup() else startAim() end
 end)
 
 local dragging = false
