@@ -64,13 +64,8 @@ local function hitsTarget(origin, pos, targetChar)
     if dist < 0.75 then return true end
     local res = Workspace:Raycast(origin, dv, rq)
     if not res then
-        local head = targetChar:FindFirstChild("Head")
-        if head and (head.Position - pos).Magnitude < 4 then return true end
-        local root = targetChar:FindFirstChild("HumanoidRootPart")
-        if root and (root.Position - pos).Magnitude < 5 then return true end
-        local torso = targetChar:FindFirstChild("Torso") or targetChar:FindFirstChild("UpperTorso")
-        if torso and (torso.Position - pos).Magnitude < 5 then return true end
-        return false
+        -- 路徑暢通
+        return true
     end
     local inst = res.Instance
     if inst == targetChar or inst:IsDescendantOf(targetChar) then
@@ -106,7 +101,7 @@ local function getFireOrigins()
         multiOrigins[#multiOrigins + 1] = head.Position
     end
     if root and root:IsA("BasePart") then
-        multiOrigins[#multiOrigins + 1] = root.Position + Vector3.new(0, 1.5, 0)
+        multiOrigins[#multiOrigins + 1] = root.Position + Vector3.new(0, 1.0, 0)
         multiOrigins[#multiOrigins + 1] = root.Position
     end
     return multiOrigins
@@ -391,12 +386,6 @@ local function checkBodyMulti(char, origins)
         local pos = part.Position
         local origin = isVisibleAnyOriginWithBest(pos, char, origins)
         if origin then return pos, part, origin end
-        local offs = {Vector3.new(0, part.Size.Y * 0.3, 0), Vector3.new(0, -part.Size.Y * 0.3, 0)}
-        for _, off in ipairs(offs) do
-            local op = pos + off
-            local o2 = isVisibleAnyOriginWithBest(op, char, origins)
-            if o2 then return op, part, o2 end
-        end
     end
     return nil, nil, nil
 end
@@ -502,7 +491,8 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
     return false
 end
 
-local function pickTarget(origins)
+-- 用單一權威 origin 掃描最佳目標（射擊前呼叫）
+local function pickTargetFromOrigin(origin)
     local m = tid(lp)
     local myRoot = rt()
     if not myRoot then return nil end
@@ -512,10 +502,10 @@ local function pickTarget(origins)
             local char = p.Character
             local root = char and char:FindFirstChild("HumanoidRootPart")
             if root then
+                local d = (root.Position - myRoot.Position).Magnitude
                 local st = enemyState[p] or {}
                 cands[#cands + 1] = {
-                    p = p,
-                    d = st.dist or (root.Position - myRoot.Position).Magnitude,
+                    p = p, d = d,
                     katana = st.hasKatana or st.katanaActive or isKatanaActive(p),
                 }
             end
@@ -527,25 +517,44 @@ local function pickTarget(origins)
     for i = 1, #cands do
         local c = cands[i]
         local char = c.p.Character
-        if char then
-            local pos, part, isHead, origin = getBestAimPoint(char, origins)
-            if pos then
-                local score = c.d
-                if c.katana and c.d < 60 then score = score * 0.5 end
-                if isHead then score = score * 0.9 end
-                if not best or score < best.score then
-                    best = {
-                        p = c.p, pos = pos, part = part,
-                        isHead = isHead, origin = origin,
-                        score = score, d = c.d, katana = c.katana,
-                    }
+        if char and alv(char) then
+            local head = char:FindFirstChild("Head")
+            if head and head:IsA("BasePart") then
+                for _, hp in ipairs(getHeadPoints(head)) do
+                    if hitsTarget(origin, hp, char) then
+                        local score = c.d
+                        if c.katana and c.d < 60 then score = score * 0.5 end
+                        if not best or score < best.score then
+                            best = {
+                                p = c.p, pos = hp, part = head,
+                                isHead = true, d = c.d, katana = c.katana,
+                                score = score,
+                            }
+                        end
+                        break
+                    end
                 end
-                if best and best.d < 30 and best.isHead then break end
             end
+            local parts = getBodyParts(char)
+            for _, part in ipairs(parts) do
+                if hitsTarget(origin, part.Position, char) then
+                    local score = c.d * 1.1
+                    if c.katana and c.d < 60 then score = score * 0.5 end
+                    if not best or score < best.score then
+                        best = {
+                            p = c.p, pos = part.Position, part = part,
+                            isHead = false, d = c.d, katana = c.katana,
+                            score = score,
+                        }
+                    end
+                    break
+                end
+            end
+            if best and best.d < 30 and best.isHead then break end
         end
     end
     if best then
-        return best.p, best.pos, best.part, best.isHead, best.origin
+        return best.p, best.pos, best.part, best.isHead
     end
     return nil
 end
@@ -653,27 +662,8 @@ local function updateAim(dt)
         X.lastPick = now
         local newT, newPos, newPart, newIsHead, newOrigin = pickTarget(origins)
         if newT and newPos then
-            local switch = true
-            if t and t.Character and alv(t.Character) and t ~= newT then
-                local curBest = getBestAimPoint(t.Character, origins)
-                if curBest then
-                    local curRoot = t.Character:FindFirstChild("HumanoidRootPart")
-                    local newRoot = newT.Character and newT.Character:FindFirstChild("HumanoidRootPart")
-                    if curRoot and newRoot then
-                        local dCur = (curRoot.Position - myRoot.Position).Magnitude
-                        local dNew = (newRoot.Position - myRoot.Position).Magnitude
-                        local newIsKatanaThreat = enemyState[newT] and enemyState[newT].hasKatana and dNew < 60
-                        if dNew > dCur * 0.85 and not newIsKatanaThreat then
-                            switch = false
-                        end
-                    end
-                end
-            end
-            if switch then
-                if newT ~= t then X.lastSwitch = now end
-                setAimTarget(newT, newPos, newPart, newIsHead, X.allKatana, newOrigin)
-                t = newT
-            end
+            setAimTarget(newT, newPos, newPart, newIsHead, X.allKatana, newOrigin)
+            t = newT
         elseif not t or not t.Character or not alv(t.Character) then
             clearAim()
             X.allKatana = X.allKatana or false
@@ -710,6 +700,54 @@ local function updateAim(dt)
     clearAim()
     X.allKatana = X.allKatana or false
     rel() cown(false)
+end
+
+-- pickTarget 兼容舊版（供 updateAim 使用）
+function pickTarget(origins)
+    local m = tid(lp)
+    local myRoot = rt()
+    if not myRoot then return nil end
+    local cands = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= lp and ok(p, m) then
+            local char = p.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root then
+                local st = enemyState[p] or {}
+                cands[#cands + 1] = {
+                    p = p,
+                    d = st.dist or (root.Position - myRoot.Position).Magnitude,
+                    katana = st.hasKatana or st.katanaActive or isKatanaActive(p),
+                }
+            end
+        end
+    end
+    table.sort(cands, function(a, b) return a.d < b.d end)
+    local best = nil
+    for i = 1, #cands do
+        local c = cands[i]
+        local char = c.p.Character
+        if char then
+            local pos, part, isHead, origin = getBestAimPoint(char, origins)
+            if pos then
+                local score = c.d
+                if c.katana and c.d < 60 then score = score * 0.5 end
+                if isHead then score = score * 0.9 end
+                if not best or score < best.score then
+                    best = {
+                        p = c.p, pos = pos, part = part,
+                        isHead = isHead, origin = origin,
+                        score = score, d = c.d, katana = c.katana,
+                    }
+                end
+                if best and best.d < 30 and best.isHead then break end
+            end
+        end
+    end
+    if best then
+        return best.p, best.pos, best.part, best.isHead, best.origin
+    end
+    return nil
 end
 
 local katanaWatch = {switched = false, originalSlot = nil}
@@ -787,14 +825,14 @@ addConn(RunService.Heartbeat:Connect(function()
     end
 end))
 
+-- ============ 每發射前完整重掃 + 最終驗證（不射牆） ============
 local rageLastFire = 0
+
 local function tryFire()
     if AIM_DEAD or not RUNNING or not S.on then return end
     if tick() - rageLastFire < S.fireCooldown then return end
     if tick() < reloadPauseUntil then return end
 
-    local t = X.target
-    if not t or not t.Character or not alv(t.Character) then return end
     if not FighterController or not FighterController.LocalFighter then return end
     local lf = FighterController.LocalFighter
     local item = lf.EquippedItem
@@ -811,56 +849,74 @@ local function tryFire()
         if maxAmmo and ammo and ammo <= 0 then return end
     end
 
-    local origins = getFireOrigins()
-    if #origins == 0 then return end
+    local myChar = lp.Character
+    if not myChar or not alv(myChar) then return end
     local myRoot = rt()
     if not myRoot then return end
+    local myHead = myChar:FindFirstChild("Head")
 
-    local curPos, curPart, isHead, bestOrigin = getBestAimPoint(t.Character, origins)
-    if not curPos or not bestOrigin then return end
-    if not hitsTarget(bestOrigin, curPos, t.Character) then return end
+    -- 權威 origin：角色位置為主；若自身部件阻擋則用頭頂備援
+    local primaryOrigin = myRoot.Position + Vector3.new(0, 1.0, 0)
+    local headOrigin = (myHead and myHead:IsA("BasePart")) and myHead.Position or primaryOrigin
+
+    -- 每發射前完整重掃，不依賴 X.target 緩存
+    local t, curPos, curPart, isHead = pickTargetFromOrigin(primaryOrigin)
+    local aimOrigin = primaryOrigin
+    if not t then
+        -- 試備援 origin
+        t, curPos, curPart, isHead = pickTargetFromOrigin(headOrigin)
+        aimOrigin = headOrigin
+    end
+    if not t or not curPos then return end
+
+    local enemyRoot = t.Character and t.Character:FindFirstChild("HumanoidRootPart")
+    local distToEnemy = enemyRoot and (enemyRoot.Position - myRoot.Position).Magnitude or 9999
+    if distToEnemy < 3 then return end
+
+    -- 最終嚴格驗證：從 aimOrigin 到 curPos 的 raycast 必須命中目標本身
+    local dv = curPos - aimOrigin
+    if dv.Magnitude < 1 then return end
+    local res = Workspace:Raycast(aimOrigin, dv, rq)
+    if res then
+        local inst = res.Instance
+        if inst ~= t.Character and not inst:IsDescendantOf(t.Character) then
+            -- 被牆/其他物體阻擋，跳過這發，下發重掃
+            rageLastFire = tick() + 0.04
+            return
+        end
+    end
 
     if X.allKatana and myClass == "Gun" then return end
-
     if myClass == "Gun" and countKatanaNear(150) >= 2 then
         rageLastFire = tick() + 0.2
         return
     end
-
     if myClass == "Gun" then
         if isKatanaActive(t) then
             rageLastFire = tick() + 0.6
             return
         end
-        local hasKnife = enemyHasKatana(t)
-        if hasKnife then
-            local char = t.Character
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            if root then
-                local dist = (root.Position - myRoot.Position).Magnitude
-                if dist < 100 then
-                    rageLastFire = tick() + 0.2
-                    return
-                end
-            end
+        if enemyHasKatana(t) and distToEnemy < 100 then
+            rageLastFire = tick() + 0.2
+            return
         end
     end
 
-    setAimTarget(t, curPos, curPart, isHead, X.allKatana, bestOrigin)
-
-    if myClass == "Gun" and isPathBlockedByKatana(bestOrigin, curPos, t.Character) then
+    if myClass == "Gun" and isPathBlockedByKatana(aimOrigin, curPos, t.Character) then
         rageLastFire = tick() + 0.15
         return
     end
 
+    setAimTarget(t, curPos, curPart, isHead, X.allKatana, aimOrigin)
+
     rageLastFire = tick()
-    local aimCF = CFrame.lookAt(bestOrigin, curPos)
+    local aimCF = CFrame.lookAt(aimOrigin, curPos)
     local head = t.Character:FindFirstChild("Head")
     local targetCF = head and head.CFrame or CFrame.new(curPos)
     local offset = Vector3.new(
-        (math.random() - 0.5) * 0.01,
-        (math.random() - 0.5) * 0.01,
-        (math.random() - 0.5) * 0.01)
+        (math.random() - 0.5) * 0.005,
+        (math.random() - 0.5) * 0.005,
+        (math.random() - 0.5) * 0.005)
     local aimedPos = curPos + offset
     local objSpace = targetCF:ToObjectSpace(CFrame.new(aimedPos))
     local camData = {
@@ -895,7 +951,7 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
--- ===================== GUI（照 SkinWep 做法：MouseButton1Click 負責 toggle、bindDrag 負責拖曳） =====================
+-- ===================== GUI（照 SkinWep 做法） =====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "AimToggleBtn"
 gui.ResetOnSpawn = false
@@ -1009,7 +1065,6 @@ btn.MouseButton1Click:Connect(function()
     end
 end)
 
--- 照 SkinWep 的 bindDrag 做法
 local dragging = false
 local dragTarget = nil
 local dragStart, startPos
