@@ -28,8 +28,12 @@ local S = {
     fireCooldown = 0.025,
     ignoreTeam = true,
     katanaRange = 150,
-    wallBlockThreshold = 1.6,  -- 距離牆 < 此值視為貼牆
-    enemySpeedSkip = 150,       -- 敵人速度超過此值視為瞬移，不射
+    wallBlockThreshold = 1.6,
+    enemySpeedSkip = 150,
+    camSmooth = 32,
+    rootSmooth = 22,
+    aimPosSmooth = 28,
+    pickInterval = 0.08,
 }
 
 local conns = {}
@@ -61,7 +65,6 @@ addConn(lp.CharacterAdded:Connect(function(c)
     rq.FilterDescendantsInstances = playerFilter
 end))
 
--- 牆壁檢測用的 raycast 參數（排除自己）
 local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.RespectCanCollide = false
@@ -101,14 +104,11 @@ local function isAirborne()
         or state == Enum.HumanoidStateType.Freefall
 end
 
--- ===================== 玩家速度追踪 + 貼牆/進牆檢測 =====================
+-- ===================== 玩家速度追蹤 + 貼牆檢測 =====================
 
 local playerState = {
-    lastPos = Vector3.zero,
-    lastT = 0,
-    vel = Vector3.zero,
-    speed = 0,
-    prevSpeed = 0,
+    lastPos = Vector3.zero, lastT = 0,
+    vel = Vector3.zero, speed = 0, prevSpeed = 0,
 }
 
 local function updatePlayerState()
@@ -133,7 +133,6 @@ local WALL_DIRS = {
     Vector3.new(0, 0, 1), Vector3.new(0, 0, -1),
 }
 
--- 玩家貼牆/進牆檢測：水平 4 方向 raycast，至少 2 面距離 < threshold 視為貼牆/進牆
 local function isPlayerWallStuck()
     local r = rt()
     if not r then return false end
@@ -148,19 +147,17 @@ local function isPlayerWallStuck()
     return blocked >= 2
 end
 
--- 玩家速度突降（可能撞牆）檢測：前一刻高速、現在接近靜止
 local function isPlayerSpeedDrop()
     return playerState.prevSpeed > 10 and playerState.speed < 3
 end
 
--- 玩家是否剛進牆/卡住（速度低 + 貼牆）
 local function isPlayerBlocked()
     if isPlayerWallStuck() then return true end
     if isPlayerSpeedDrop() then return true end
     return false
 end
 
--- ===================== 5 點邊緣採樣（頭×3 + 雙手 + 雙腿） =====================
+-- ===================== 5 點邊緣採樣 =====================
 
 local function get5PointEdges(char)
     local points = {}
@@ -227,7 +224,6 @@ local function get5PointEdges(char)
     return points
 end
 
--- 頭部 3 點最優先；身體命中時往頭部方向偏移（不超過頭頂）
 local function getBestRealAimPoint(char, origin)
     if not char or not origin then return nil end
     local points = get5PointEdges(char)
@@ -532,7 +528,7 @@ local function ok(p, m)
     return true
 end
 
--- ===================== 敵人狀態（速度追蹤 + 武士刀） =====================
+-- ===================== 敵人狀態 =====================
 
 local enemyState = setmetatable({}, {__mode="k"})
 
@@ -634,10 +630,7 @@ local function pickTargetFromOrigin(origin)
         local c = cands[i]
         local char = c.p.Character
         if char and alv(char) then
-            -- 敵人高速移動（瞬移/bug）時跳過
-            if c.speed and c.speed > S.enemySpeedSkip then
-                -- skip this candidate
-            else
+            if not (c.speed and c.speed > S.enemySpeedSkip) then
                 local pos, part, isHead = getBestRealAimPoint(char, origin)
                 if pos then
                     local score = c.d
@@ -662,6 +655,27 @@ local function pickTargetFromOrigin(origin)
 end
 
 local aimCache = { target = nil, pos = nil, part = nil, isHead = false, origin = nil }
+local aimSmooth = { pos = nil, t = nil }
+
+local function smoothAimPos(t, targetPos, dt)
+    if not aimSmooth.pos or aimSmooth.t ~= t then
+        aimSmooth.pos = targetPos
+        aimSmooth.t = t
+        return targetPos
+    end
+    if (aimSmooth.pos - targetPos).Magnitude > 60 then
+        aimSmooth.pos = targetPos
+        return targetPos
+    end
+    local alpha = math.clamp(dt * S.aimPosSmooth, 0.3, 0.95)
+    aimSmooth.pos = aimSmooth.pos:Lerp(targetPos, alpha)
+    return aimSmooth.pos
+end
+
+local function resetAimSmooth()
+    aimSmooth.pos = nil
+    aimSmooth.t = nil
+end
 
 local function cown(on)
     local cam = Workspace.CurrentCamera
@@ -676,29 +690,41 @@ local function cown(on)
     end
 end
 
-local function look(cam, tp)
+-- 相機平滑旋轉（不硬 snap）
+local function lookSmooth(cam, tp, dt)
+    if not cam or not tp then return end
     local cpos
     if isAirborne() then
         local r = rt()
         if not r then return end
-        cpos = r.Position + Vector3.new(0, 3, 0)
+        cpos = Vector3.new(r.Position.X, r.Position.Y + 3, r.Position.Z)
     else
         cpos = cam.CFrame.Position
     end
-    if (tp - cpos).Magnitude < .1 then return end
-    cam.CFrame = CFrame.lookAt(cpos, tp)
+    local dir = tp - cpos
+    if dir.Magnitude < 0.1 then return end
+    local desired = CFrame.lookAt(Vector3.zero, dir)
+    local cur = cam.CFrame.Rotation
+    local alpha = math.clamp(dt * S.camSmooth, 0.3, 0.98)
+    local newRot = cur:Lerp(desired, alpha)
+    cam.CFrame = CFrame.new(cpos) * newRot
 end
 
-local function fc(tp)
+-- 角色朝向平滑（跳躍時凍結）
+local function fcSmooth(tp, dt)
     local r, h = rt(), hm()
     if not (r and h) then return end
     if h.AutoRotate then h.AutoRotate = false end
     if not X.lk then X.lk = true X.sa = h.AutoRotate end
     if isAirborne() then return end
     local p = r.Position
-    local f = Vector3.new(tp.X, p.Y, tp.Z)
-    if (f - p).Magnitude < .1 then return end
-    r.CFrame = CFrame.lookAt(p, f)
+    local dir = Vector3.new(tp.X - p.X, 0, tp.Z - p.Z)
+    if dir.Magnitude < 0.1 then return end
+    local desired = CFrame.lookAt(Vector3.zero, dir)
+    local cur = r.CFrame.Rotation
+    local alpha = math.clamp(dt * S.rootSmooth, 0.2, 0.9)
+    local newRot = cur:Lerp(desired, alpha)
+    r.CFrame = CFrame.new(p) * newRot
 end
 
 local function rel()
@@ -715,6 +741,7 @@ local function clearAim()
     aimCache.part = nil
     aimCache.isHead = false
     aimCache.origin = nil
+    resetAimSmooth()
 end
 
 local function setAimTarget(t, pos, part, isHead, fireStopped, origin)
@@ -729,7 +756,7 @@ local function setAimTarget(t, pos, part, isHead, fireStopped, origin)
     X.allKatana = fireStopped
 end
 
--- ===================== 每幀跟瞄（含牆檢測） =====================
+-- ===================== 每幀跟瞄 =====================
 
 local function updateAim(dt)
     if AIM_DEAD or not RUNNING or not S.on then
@@ -737,7 +764,6 @@ local function updateAim(dt)
         return
     end
 
-    -- 每幀更新玩家狀態
     updatePlayerState()
 
     local cam = Workspace.CurrentCamera
@@ -755,7 +781,6 @@ local function updateAim(dt)
         return
     end
 
-    -- 玩家貼牆/進牆/撞牆 → 立即清空瞄準 + 停火
     if isPlayerBlocked() then
         clearAim()
         X.allKatana = false
@@ -782,7 +807,7 @@ local function updateAim(dt)
     end
 
     if not pos then
-        if now - X.lastPick > 0.04 then
+        if now - X.lastPick > S.pickInterval then
             X.lastPick = now
             local nt, npos, npart, nhead = pickTargetFromOrigin(primaryOrigin)
             if not nt then
@@ -795,10 +820,11 @@ local function updateAim(dt)
     end
 
     if t and pos then
-        setAimTarget(t, pos, part, isHead, X.allKatana, primaryOrigin)
+        local smoothPos = smoothAimPos(t, pos, dt)
+        setAimTarget(t, smoothPos, part, isHead, X.allKatana, primaryOrigin)
         cown(true)
-        look(cam, pos)
-        fc(pos)
+        lookSmooth(cam, smoothPos, dt)
+        fcSmooth(smoothPos, dt)
         return
     end
 
@@ -846,9 +872,7 @@ local lastEnemyStateUpdate = 0
 
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD then return end
-    -- 每幀更新玩家狀態（給牆檢測用）
     updatePlayerState()
-    -- 快速停火：玩家貼牆/進牆 → 立刻清理
     if RUNNING and S.on and isPlayerBlocked() then
         clearAim()
         X.allKatana = false
@@ -886,7 +910,7 @@ addConn(RunService.Heartbeat:Connect(function()
     end
 end))
 
--- ===================== 射擊 =====================
+-- ===================== 射擊（用原始 pos，不用平滑後的） =====================
 
 local rageLastFire = 0
 
@@ -894,7 +918,6 @@ local function tryFire()
     if AIM_DEAD or not RUNNING or not S.on then return end
     if tick() < reloadPauseUntil then return end
 
-    -- 玩家貼牆/進牆 → 立即停火，不射
     if isPlayerBlocked() then
         clearAim()
         return
@@ -930,7 +953,6 @@ local function tryFire()
     local t = X.target
     local curPos, curPart, isHead = nil, nil, nil
     if t and t.Character and alv(t.Character) then
-        -- 敵人速度過快（瞬移）→ 跳過
         local est = enemyState[t]
         if est and est.speed and est.speed > S.enemySpeedSkip then
             rageLastFire = tick() + 0.05
@@ -1159,7 +1181,7 @@ UIS.InputChanged:Connect(function(i)
     if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
     local d = i.Position - dragStart
     if d.Magnitude < 6 then return end
-    dragTarget.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    dragTarget.Position = UDim2.new(startPos.X.Scale, startPos.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 end)
 
 UIS.InputEnded:Connect(function(i)
