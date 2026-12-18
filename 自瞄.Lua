@@ -895,168 +895,46 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
--- ===================== GUI（小按鈕 + 修正點擊/拖曳分離） =====================
-local gui = {
-    screen = nil, btn = nil, label = nil,
-    dragging = false, moved = false,
-    pressStart = Vector2.zero, btnStart = UDim2.new(),
-    dragOffset = Vector2.new(),
-    conns = {},
-}
+-- ===================== GUI（照 SkinWep 做法：MouseButton1Click 負責 toggle、bindDrag 負責拖曳） =====================
+local gui = Instance.new("ScreenGui")
+gui.Name = "AimToggleBtn"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 2147483647
+if not pcall(function() gui.Parent = CoreGui end) then gui.Parent = PlayerGui end
 
-local CLICK_THRESHOLD = 6  -- 位移小於此值視為點擊
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.fromOffset(70, 30)
+btn.Position = UDim2.new(0, 20, 0, 120)
+btn.BackgroundColor3 = Color3.fromRGB(34, 34, 34)
+btn.TextColor3 = Color3.new(1, 1, 1)
+btn.TextSize = 14
+btn.Font = Enum.Font.GothamBold
+btn.Text = "AIM: OFF"
+btn.AutoButtonColor = false
+btn.BorderSizePixel = 0
+btn.Active = true
+btn.ZIndex = 100
+btn.Parent = gui
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(150, 150, 150)
+stroke.Thickness = 1.5
+stroke.Parent = btn
 
-local function updateButtonVisual()
-    if not gui.btn or not gui.label then return end
-    local on = S.on and RUNNING and not AIM_DEAD
-    if on then
-        gui.btn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
-        gui.label.Text = "ON"
+local function refreshBtn()
+    if S.on and RUNNING and not AIM_DEAD then
+        btn.BackgroundColor3 = Color3.new(1, 1, 1)
+        btn.TextColor3 = Color3.new(0, 0, 0)
+        btn.Text = "AIM: ON"
+        stroke.Color = Color3.new(1, 1, 1)
     else
-        gui.btn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-        gui.label.Text = "OFF"
+        btn.BackgroundColor3 = Color3.fromRGB(34, 34, 34)
+        btn.TextColor3 = Color3.new(1, 1, 1)
+        btn.Text = "AIM: OFF"
+        stroke.Color = Color3.fromRGB(150, 150, 150)
     end
 end
-
-local function trySetParent(sg, p)
-    if not p then return false end
-    local ok = pcall(function() sg.Parent = p end)
-    if ok and sg.Parent ~= nil then return true end
-    return false
-end
-
-local function buildGui()
-    if gui.screen then return end
-
-    local sg = Instance.new("ScreenGui")
-    sg.Name = "AimToggleGui_" .. tostring(math.random(100000, 999999))
-    sg.ResetOnSpawn = false
-    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    sg.IgnoreGuiInset = true
-    sg.DisplayOrder = 2147483647
-
-    local btn = Instance.new("TextButton")
-    btn.Name = "ToggleBtn"
-    btn.Size = UDim2.new(0, 68, 0, 28)   -- 小按鈕
-    btn.Position = UDim2.new(0, 20, 0, 120)
-    btn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-    btn.BorderSizePixel = 2
-    btn.BorderColor3 = Color3.fromRGB(20, 20, 20)
-    btn.AutoButtonColor = false
-    btn.Text = ""
-    btn.Active = true
-    btn.ClipsDescendants = true
-    btn.Parent = sg
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Name = "Label"
-    lbl.Size = UDim2.new(1, 0, 1, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = "OFF"
-    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-    lbl.TextScaled = true
-    lbl.Font = Enum.Font.GothamBold
-    lbl.Parent = btn
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 6)
-    corner.Parent = btn
-
-    local parents = {}
-    if gethui then
-        local ok, h = pcall(gethui)
-        if ok and h then parents[#parents + 1] = h end
-    end
-    parents[#parents + 1] = CoreGui
-    parents[#parents + 1] = PlayerGui
-
-    local attached = false
-    for _, p in ipairs(parents) do
-        if trySetParent(sg, p) then
-            attached = true
-            break
-        end
-    end
-
-    if not attached then
-        warn("[Aim] 無法建立按鈕 GUI：所有 parent 皆失敗")
-        pcall(function() sg:Destroy() end)
-        return
-    end
-
-    gui.screen = sg
-    gui.btn = btn
-    gui.label = lbl
-
-    -- 按下：記錄起點，不立刻進入拖曳
-    table.insert(gui.conns, btn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            gui.pressStart = Vector2.new(input.Position.X, input.Position.Y)
-            gui.btnStart = btn.Position
-            gui.dragOffset = Vector2.new(
-                input.Position.X - btn.AbsolutePosition.X,
-                input.Position.Y - btn.AbsolutePosition.Y)
-            gui.moved = false
-            gui.dragging = false
-        end
-    end))
-
-    -- 移動：只有位移超過閾值才開始拖曳
-    table.insert(gui.conns, UIS.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch then
-            local cur = Vector2.new(input.Position.X, input.Position.Y)
-            local delta = (cur - gui.pressStart).Magnitude
-            if delta >= CLICK_THRESHOLD then
-                gui.moved = true
-                gui.dragging = true
-            end
-            if gui.dragging then
-                local abs = Vector2.new(
-                    input.Position.X - gui.dragOffset.X,
-                    input.Position.Y - gui.dragOffset.Y)
-                btn.Position = UDim2.new(0, abs.X, 0, abs.Y)
-            end
-        end
-    end))
-
-    -- 放開：沒移動過 → 視為點擊 toggle
-    table.insert(gui.conns, UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            local wasClick = not gui.moved
-            gui.dragging = false
-            if wasClick and not AIM_DEAD then
-                if S.on and RUNNING then
-                    pauseCleanup()
-                else
-                    startAim()
-                end
-                updateButtonVisual()
-            end
-            gui.moved = false
-        end
-    end))
-
-    updateButtonVisual()
-    print("[Aim] 按鈕已建立, parent = " .. tostring(sg.Parent and sg.Parent:GetFullName()))
-end
-
-local function destroyGui()
-    for _, c in ipairs(gui.conns) do
-        pcall(function() c:Disconnect() end)
-    end
-    table.clear(gui.conns)
-    if gui.screen then
-        pcall(function() gui.screen:Destroy() end)
-    end
-    gui.screen = nil
-    gui.btn = nil
-    gui.label = nil
-end
-
--- ===================== 生命週期 =====================
 
 local function pauseCleanup()
     S.on = false
@@ -1067,14 +945,14 @@ local function pauseCleanup()
     pcall(cown, false)
     restoreMeleeWeapon()
     reloadPauseUntil = 0
-    updateButtonVisual()
+    refreshBtn()
 end
 
 local function startAim()
     if AIM_DEAD then return false end
     RUNNING = true
     S.on = true
-    updateButtonVisual()
+    refreshBtn()
     return true
 end
 
@@ -1103,7 +981,7 @@ local function destroyAll()
     X.allKatana = false
     restoreMeleeWeapon()
     disconnectAll()
-    destroyGui()
+    pcall(function() gui:Destroy() end)
 
     if getgenv then
         getgenv().AimScriptDestroy = nil
@@ -1120,7 +998,45 @@ if getgenv then
     getgenv().AimScriptLoaded = true
 end
 
-local okBuild, errBuild = pcall(buildGui)
-if not okBuild then
-    warn("[Aim] buildGui 失敗：" .. tostring(errBuild))
+refreshBtn()
+
+btn.MouseButton1Click:Connect(function()
+    if AIM_DEAD then return end
+    if S.on and RUNNING then
+        pauseCleanup()
+    else
+        startAim()
+    end
+end)
+
+-- 照 SkinWep 的 bindDrag 做法
+local dragging = false
+local dragTarget = nil
+local dragStart, startPos
+
+local function bindDrag(b)
+    b.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragTarget = b
+            dragStart = i.Position
+            startPos = b.Position
+        end
+    end)
 end
+bindDrag(btn)
+
+UIS.InputChanged:Connect(function(i)
+    if not dragging or not dragTarget then return end
+    if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+    local d = i.Position - dragStart
+    if d.Magnitude < 6 then return end
+    dragTarget.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+end)
+
+UIS.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+        dragTarget = nil
+    end
+end)
