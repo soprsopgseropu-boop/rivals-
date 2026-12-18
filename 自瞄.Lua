@@ -31,6 +31,58 @@ local S = {
     searchCooldown = 0.08, -- 重新掃描瞄準點的間隔（秒）
 }
 
+-- 開關按鈕放在腳本最前面建立，確保就算後面初始化出錯，按鈕也會先出現
+local toggleGui, toggleBtn, refreshToggleButton
+do
+    toggleGui = Instance.new("ScreenGui")
+    toggleGui.Name = "PrecisionAimToggle"
+    toggleGui.ResetOnSpawn = false
+    toggleGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    local ok = pcall(function()
+        toggleGui.Parent = (gethui and gethui()) or CoreGui
+    end)
+    if not ok then
+        pcall(function() toggleGui.Parent = lp:WaitForChild("PlayerGui") end)
+    end
+
+    toggleBtn = Instance.new("TextButton")
+    toggleBtn.Name = "AimToggle"
+    toggleBtn.Size = UDim2.fromOffset(186, 48)
+    toggleBtn.Position = UDim2.new(0.5, -93, 0, 72)
+    toggleBtn.Text = "自瞄：關"
+    toggleBtn.TextSize = 15
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 66)
+    toggleBtn.TextColor3 = Color3.new(1, 1, 1)
+    toggleBtn.BorderSizePixel = 0
+    toggleBtn.AutoButtonColor = false
+    toggleBtn.Parent = toggleGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = toggleBtn
+
+    refreshToggleButton = function()
+        if not toggleBtn then return end
+        local on = S.on and RUNNING and not AIM_DEAD
+        toggleBtn.Text = on and "自瞄：開" or "自瞄：關"
+        toggleBtn.BackgroundColor3 = on
+            and Color3.fromRGB(0, 150, 80)
+            or Color3.fromRGB(55, 55, 66)
+    end
+    refreshToggleButton()
+
+    toggleBtn.MouseButton1Click:Connect(function()
+        local startFn = getgenv and getgenv().AimScriptStart
+        local stopFn = getgenv and getgenv().AimScriptStop
+        if S.on and RUNNING then
+            if stopFn then stopFn() end
+        elseif startFn then
+            startFn()
+        end
+        refreshToggleButton()
+    end)
+end
+
 local conns = {}
 local function addConn(c)
     table.insert(conns, c)
@@ -892,8 +944,6 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
-local toggleGui, toggleBtn, refreshToggleButton
-
 local function pauseCleanup()
     S.on = false
     RUNNING = false
@@ -955,61 +1005,10 @@ local function destroyAll()
     end
 end
 
--- 手機用開關：點一下切換開／關，執行不必另外呼叫 API
-do
-    toggleGui = Instance.new("ScreenGui")
-    toggleGui.Name = "PrecisionAimToggle"
-    toggleGui.ResetOnSpawn = false
-    toggleGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    local parented = pcall(function()
-        toggleGui.Parent = (gethui and gethui()) or CoreGui
-    end)
-    if not parented then
-        toggleGui.Parent = lp:WaitForChild("PlayerGui")
-    end
-
-    toggleBtn = Instance.new("TextButton")
-    toggleBtn.Name = "AimToggle"
-    toggleBtn.Size = UDim2.fromOffset(164, 46)
-    toggleBtn.Position = UDim2.new(1, -176, 0, 96)
-    toggleBtn.Text = "自瞄：關"
-    toggleBtn.TextSize = 17
-    toggleBtn.Font = Enum.Font.GothamBold
-    toggleBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 66)
-    toggleBtn.TextColor3 = Color3.new(1, 1, 1)
-    toggleBtn.BorderSizePixel = 0
-    toggleBtn.AutoButtonColor = false
-    toggleBtn.Active = true
-    toggleBtn.Parent = toggleGui
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 12)
-    corner.Parent = toggleBtn
-
-    refreshToggleButton = function()
-        if not toggleBtn then return end
-        local on = S.on and RUNNING and not AIM_DEAD
-        toggleBtn.Text = on and "自瞄：開" or "自瞄：關"
-        toggleBtn.BackgroundColor3 = on
-            and Color3.fromRGB(0, 150, 80)
-            or Color3.fromRGB(55, 55, 66)
-    end
-    refreshToggleButton()
-
-    toggleBtn.MouseButton1Click:Connect(function()
-        if AIM_DEAD then return end
-        if S.on and RUNNING then
-            pauseCleanup()
-        else
-            startAim()
-        end
-        refreshToggleButton()
-    end)
-end
-
 if getgenv then
     getgenv().AimScriptStart = startAim
     getgenv().AimScriptStop = pauseCleanup
     getgenv().AimScriptDestroy = destroyAll
     getgenv().AimScriptLoaded = true
 end
+refreshToggleButton()
