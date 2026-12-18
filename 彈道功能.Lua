@@ -1,14 +1,8 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
 
 local lp = Players.LocalPlayer
-local PlayerGui = lp:WaitForChild("PlayerGui")
-
-pcall(function() local o = CoreGui:FindFirstChild("BulletTrail") if o then o:Destroy() end end)
-pcall(function() local o = PlayerGui:FindFirstChild("BulletTrail") if o then o:Destroy() end end)
 
 local T = {
     enabled = false,
@@ -24,6 +18,7 @@ local T = {
     lastItem = nil,
     fx = nil,
     lastShot = 0,
+    hooked = false,
 }
 T.rp.FilterType = Enum.RaycastFilterType.Exclude
 T.rp.RespectCanCollide = false
@@ -263,65 +258,70 @@ local function doShot()
     drawTrail(muzzle, hitPos)
 end
 
-pcall(function()
-    if hookmetamethod and checkcaller and getnamecallmethod then
-        local old
-        old = hookmetamethod(game, "__namecall", function(self, ...)
-            if not checkcaller() and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" then
-                local n = self.Name:lower()
-                if n:find("useitem") or n:find("attack") or n:find("shoot") or n:find("fire") then
-                    task.defer(doShot)
+local function installHooks()
+    if T.hooked then return end
+    T.hooked = true
+
+    pcall(function()
+        if hookmetamethod and checkcaller and getnamecallmethod then
+            local old
+            old = hookmetamethod(game, "__namecall", function(self, ...)
+                if not checkcaller() and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" then
+                    local n = self.Name:lower()
+                    if n:find("useitem") or n:find("attack") or n:find("shoot") or n:find("fire") then
+                        task.defer(doShot)
+                    end
                 end
+                return old(self, ...)
+            end)
+        end
+    end)
+
+    RunService.Heartbeat:Connect(function()
+        if not T.enabled then return end
+        if not FC then return end
+        local okLF, lf = pcall(function() return FC.LocalFighter end)
+        if not okLF or not lf then return end
+        local okItem, item = pcall(function() return lf.EquippedItem end)
+        if not okItem or not item then return end
+
+        if item ~= T.lastItem then
+            T.lastItem = item
+            T.lastAmmo = nil
+        end
+
+        local okAmmo, ammo = pcall(function() return item:Get("Ammo") end)
+        if not okAmmo then
+            okAmmo, ammo = pcall(function() return item.Data and item.Data.Ammo end)
+        end
+        if okAmmo and type(ammo) == "number" then
+            if T.lastAmmo and ammo < T.lastAmmo then
+                doShot()
             end
-            return old(self, ...)
+            T.lastAmmo = ammo
+        end
+    end)
+
+    local hookedTools = {}
+    local function hookTool(tool)
+        if hookedTools[tool] then return end
+        hookedTools[tool] = true
+        tool.Activated:Connect(function()
+            if T.enabled then doShot() end
         end)
     end
-end)
-
-RunService.Heartbeat:Connect(function()
-    if not T.enabled then return end
-    if not FC then return end
-    local okLF, lf = pcall(function() return FC.LocalFighter end)
-    if not okLF or not lf then return end
-    local okItem, item = pcall(function() return lf.EquippedItem end)
-    if not okItem or not item then return end
-
-    if item ~= T.lastItem then
-        T.lastItem = item
-        T.lastAmmo = nil
-    end
-
-    local okAmmo, ammo = pcall(function() return item:Get("Ammo") end)
-    if not okAmmo then
-        okAmmo, ammo = pcall(function() return item.Data and item.Data.Ammo end)
-    end
-    if okAmmo and type(ammo) == "number" then
-        if T.lastAmmo and ammo < T.lastAmmo then
-            doShot()
+    local function scanChar(ch)
+        if not ch then return end
+        for _, v in ipairs(ch:GetChildren()) do
+            if v:IsA("Tool") then hookTool(v) end
         end
-        T.lastAmmo = ammo
+        ch.ChildAdded:Connect(function(v)
+            if v:IsA("Tool") then hookTool(v) end
+        end)
     end
-end)
-
-local hookedTools = {}
-local function hookTool(tool)
-    if hookedTools[tool] then return end
-    hookedTools[tool] = true
-    tool.Activated:Connect(function()
-        if T.enabled then doShot() end
-    end)
+    if lp.Character then scanChar(lp.Character) end
+    lp.CharacterAdded:Connect(scanChar)
 end
-local function scanChar(ch)
-    if not ch then return end
-    for _, v in ipairs(ch:GetChildren()) do
-        if v:IsA("Tool") then hookTool(v) end
-    end
-    ch.ChildAdded:Connect(function(v)
-        if v:IsA("Tool") then hookTool(v) end
-    end)
-end
-if lp.Character then scanChar(lp.Character) end
-lp.CharacterAdded:Connect(scanChar)
 
 local function clearActiveTrails()
     if T.fx and T.fx.Parent then
@@ -333,92 +333,22 @@ end
 
 local function setEnabled(v)
     T.enabled = v
-    if not v then clearActiveTrails() end
-    if getgenv()._trailStateUpdate then getgenv()._trailStateUpdate(v) end
-end
-
-getgenv().BulletTrailStart = function() setEnabled(true) end
-getgenv().BulletTrailStop = function() setEnabled(false) end
-getgenv().BulletTrailState = function() return T.enabled end
-
-local W = Color3.new(1, 1, 1)
-local BK = Color3.new(0, 0, 0)
-local ELc = Color3.fromRGB(34, 34, 34)
-local GR = Color3.fromRGB(150, 150, 150)
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "BulletTrailSwitch"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 2147483647
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
-if not pcall(function() gui.Parent = CoreGui end) then gui.Parent = PlayerGui end
-
-local btn = Instance.new("TextButton")
-btn.Size = UDim2.fromOffset(150, 44)
-btn.Position = UDim2.new(0.5, -75, 0.5, -22)
-btn.BackgroundColor3 = ELc
-btn.TextColor3 = W
-btn.TextSize = 13
-btn.Font = Enum.Font.GothamBold
-btn.Text = "彈道顯示：關"
-btn.AutoButtonColor = false
-btn.BorderSizePixel = 0
-btn.Active = true
-btn.Parent = gui
-Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-local stroke = Instance.new("UIStroke", btn)
-stroke.Color = GR
-stroke.Thickness = 1.5
-stroke.Transparency = 0.6
-stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-
-local function refresh()
-    if T.enabled then
-        btn.BackgroundColor3 = W
-        btn.TextColor3 = BK
-        btn.Text = "彈道顯示：開"
-        stroke.Color = W
+    if v then
+        installHooks()
     else
-        btn.BackgroundColor3 = ELc
-        btn.TextColor3 = W
-        btn.Text = "彈道顯示：關"
-        stroke.Color = GR
+        clearActiveTrails()
     end
 end
-refresh()
 
-getgenv()._trailStateUpdate = function()
-    pcall(refresh)
-end
-
-local dragging, moved = false, false
-local dragStart, startPos
-
-btn.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        moved = false
-        dragStart = i.Position
-        startPos = btn.Position
-    end
-end)
-
-UIS.InputChanged:Connect(function(i)
-    if not dragging then return end
-    if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
-    local d = i.Position - dragStart
-    if d.Magnitude < 6 then return end
-    moved = true
-    btn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-end)
-
-UIS.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-        if dragging and not moved then
-            setEnabled(not T.enabled)
-            refresh()
-        end
-        dragging = false
-    end
-end)
+getgenv().BulletTrail = {
+    Start = function() setEnabled(true) end,
+    Stop = function() setEnabled(false) end,
+    SetStyle = function(v) T.style = v end,
+    SetLifetime = function(v) T.lifetime = tonumber(v) or T.lifetime end,
+    SetOpacity = function(v) T.opacity = tonumber(v) or T.opacity end,
+    SetThickness = function(v) T.thickness = tonumber(v) or T.thickness end,
+    SetColorA = function(v) T.colorA = v end,
+    SetColorB = function(v) T.colorB = v end,
+    SetColorRatio = function(v) T.colorRatio = tonumber(v) or T.colorRatio end,
+    GetState = function() return T.enabled end,
+}
