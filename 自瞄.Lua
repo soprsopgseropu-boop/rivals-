@@ -895,18 +895,26 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
--- ===================== GUI =====================
-local gui = { screen = nil, btn = nil, label = nil, dragging = false, dragOffset = Vector2.new(), conns = {} }
+-- ===================== GUI（小按鈕 + 修正點擊/拖曳分離） =====================
+local gui = {
+    screen = nil, btn = nil, label = nil,
+    dragging = false, moved = false,
+    pressStart = Vector2.zero, btnStart = UDim2.new(),
+    dragOffset = Vector2.new(),
+    conns = {},
+}
+
+local CLICK_THRESHOLD = 6  -- 位移小於此值視為點擊
 
 local function updateButtonVisual()
     if not gui.btn or not gui.label then return end
     local on = S.on and RUNNING and not AIM_DEAD
     if on then
         gui.btn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
-        gui.label.Text = "AIM: ON"
+        gui.label.Text = "ON"
     else
         gui.btn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
-        gui.label.Text = "AIM: OFF"
+        gui.label.Text = "OFF"
     end
 end
 
@@ -929,7 +937,7 @@ local function buildGui()
 
     local btn = Instance.new("TextButton")
     btn.Name = "ToggleBtn"
-    btn.Size = UDim2.new(0, 150, 0, 50)
+    btn.Size = UDim2.new(0, 68, 0, 28)   -- 小按鈕
     btn.Position = UDim2.new(0, 20, 0, 120)
     btn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
     btn.BorderSizePixel = 2
@@ -937,20 +945,21 @@ local function buildGui()
     btn.AutoButtonColor = false
     btn.Text = ""
     btn.Active = true
+    btn.ClipsDescendants = true
     btn.Parent = sg
 
     local lbl = Instance.new("TextLabel")
     lbl.Name = "Label"
     lbl.Size = UDim2.new(1, 0, 1, 0)
     lbl.BackgroundTransparency = 1
-    lbl.Text = "AIM: OFF"
+    lbl.Text = "OFF"
     lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
     lbl.TextScaled = true
     lbl.Font = Enum.Font.GothamBold
     lbl.Parent = btn
 
     local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
+    corner.CornerRadius = UDim.new(0, 6)
     corner.Parent = btn
 
     local parents = {}
@@ -979,46 +988,54 @@ local function buildGui()
     gui.btn = btn
     gui.label = lbl
 
-    table.insert(gui.conns, btn.MouseButton1Click:Connect(function()
-        if AIM_DEAD then return end
-        if S.on and RUNNING then
-            pauseCleanup()
-        else
-            startAim()
-        end
-        updateButtonVisual()
-    end))
-
-    local function beginDrag(input)
-        gui.dragging = true
-        local pos = btn.AbsolutePosition
-        gui.dragOffset = Vector2.new(input.Position.X - pos.X, input.Position.Y - pos.Y)
-    end
-    local function moveDrag(input)
-        if not gui.dragging then return end
-        local abs = Vector2.new(input.Position.X - gui.dragOffset.X, input.Position.Y - gui.dragOffset.Y)
-        btn.Position = UDim2.new(0, abs.X, 0, abs.Y)
-    end
-    local function endDrag()
-        gui.dragging = false
-    end
-
+    -- 按下：記錄起點，不立刻進入拖曳
     table.insert(gui.conns, btn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            beginDrag(input)
+            gui.pressStart = Vector2.new(input.Position.X, input.Position.Y)
+            gui.btnStart = btn.Position
+            gui.dragOffset = Vector2.new(
+                input.Position.X - btn.AbsolutePosition.X,
+                input.Position.Y - btn.AbsolutePosition.Y)
+            gui.moved = false
+            gui.dragging = false
         end
     end))
+
+    -- 移動：只有位移超過閾值才開始拖曳
     table.insert(gui.conns, UIS.InputChanged:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch then
-            moveDrag(input)
+            local cur = Vector2.new(input.Position.X, input.Position.Y)
+            local delta = (cur - gui.pressStart).Magnitude
+            if delta >= CLICK_THRESHOLD then
+                gui.moved = true
+                gui.dragging = true
+            end
+            if gui.dragging then
+                local abs = Vector2.new(
+                    input.Position.X - gui.dragOffset.X,
+                    input.Position.Y - gui.dragOffset.Y)
+                btn.Position = UDim2.new(0, abs.X, 0, abs.Y)
+            end
         end
     end))
+
+    -- 放開：沒移動過 → 視為點擊 toggle
     table.insert(gui.conns, UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            endDrag()
+            local wasClick = not gui.moved
+            gui.dragging = false
+            if wasClick and not AIM_DEAD then
+                if S.on and RUNNING then
+                    pauseCleanup()
+                else
+                    startAim()
+                end
+                updateButtonVisual()
+            end
+            gui.moved = false
         end
     end))
 
