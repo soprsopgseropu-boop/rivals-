@@ -58,14 +58,13 @@ addConn(lp.CharacterAdded:Connect(function(c)
     rq.FilterDescendantsInstances = playerFilter
 end))
 
--- 修正：路徑無阻擋時應視為可見；若 pos 偏離目標則視為不可見
+-- 修正：ray 沒打中任何東西時，若 pos 靠近目標主要部位則視為可見
 local function hitsTarget(origin, pos, targetChar)
     local dv = pos - origin
     local dist = dv.Magnitude
     if dist < 0.75 then return true end
     local res = Workspace:Raycast(origin, dv, rq)
     if not res then
-        -- ray 沒打中任何東西：確認 pos 是否真的靠近目標主要部位
         local head = targetChar:FindFirstChild("Head")
         if head and (head.Position - pos).Magnitude < 4 then return true end
         local root = targetChar:FindFirstChild("HumanoidRootPart")
@@ -97,7 +96,7 @@ local function alv(c)
         and c:IsDescendantOf(Workspace)
 end
 
--- 僅使用角色實際可能發射的位置，避免 camera 穿牆誤判
+-- 僅使用角色實際發射位置，避免 camera 穿牆誤判
 local multiOrigins = {}
 local function getFireOrigins()
     table.clear(multiOrigins)
@@ -115,7 +114,6 @@ local function getFireOrigins()
     return multiOrigins
 end
 
--- 依 origins 順序（head 優先）回傳第一個可見的 origin
 local function isVisibleAnyOriginWithBest(pos, targetChar, origins)
     if not origins then return nil end
     for i = 1, #origins do
@@ -354,7 +352,7 @@ local function ok(p, m)
     return true
 end
 
--- R6 / R15 兼容頭部取點
+-- R6 / R15 頭部多點取樣
 local function getHeadPoints(head)
     if not head then return {} end
     local p = head.Position
@@ -509,7 +507,6 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
     return false
 end
 
--- 重新選擇目標：按距離 + Katana 威脅 + 頭部可見性評分
 local function pickTarget(origins)
     local m = tid(lp)
     local myRoot = rt()
@@ -650,7 +647,6 @@ local function updateAim(dt)
     local now = tick()
     local t = X.target
 
-    -- 定期重新評估目標，避免一直鎖在舊目標
     local shouldRepick = false
     if not t or not t.Character or not alv(t.Character) then
         shouldRepick = true
@@ -664,7 +660,6 @@ local function updateAim(dt)
         if newT and newPos then
             local switch = true
             if t and t.Character and alv(t.Character) and t ~= newT then
-                -- 若當前目標仍可見且新目標沒有明顯更近，避免抖動
                 local curBest = getBestAimPoint(t.Character, origins)
                 if curBest then
                     local curRoot = t.Character:FindFirstChild("HumanoidRootPart")
@@ -698,7 +693,7 @@ local function updateAim(dt)
         return
     end
 
-    -- 每幀即時重新取得最佳點（敵人露頭立即切換頭部）
+    -- 每幀即時取得最佳點，敵人露頭立即切換頭部
     local pos, part, isHead, origin = getBestAimPoint(t.Character, origins)
     if pos then
         setAimTarget(t, pos, part, isHead, X.allKatana, origin)
@@ -708,7 +703,6 @@ local function updateAim(dt)
         return
     end
 
-    -- 目標目前無可見點，嘗試立即換目標
     if now - X.lastPick > 0.05 then
         X.lastPick = now
         local newT, newPos, newPart, newIsHead, newOrigin = pickTarget(origins)
@@ -828,7 +822,7 @@ local function tryFire()
     local myRoot = rt()
     if not myRoot then return end
 
-    -- 每次射擊前即時重新取得最佳可見點，避免使用過時位置
+    -- 每次射擊前即時重新取得最佳可見點
     local curPos, curPart, isHead, bestOrigin = getBestAimPoint(t.Character, origins)
     if not curPos or not bestOrigin then return end
     if not hitsTarget(bestOrigin, curPos, t.Character) then return end
@@ -908,6 +902,125 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
+-- ===================== GUI 开关按钮 =====================
+local gui = { screen = nil, btn = nil, label = nil, dragging = false, dragOffset = Vector2.new(), conns = {} }
+
+local function updateButtonVisual()
+    if not gui.btn or not gui.label then return end
+    local on = S.on and RUNNING and not AIM_DEAD
+    if on then
+        gui.btn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
+        gui.label.Text = "AIM: ON"
+    else
+        gui.btn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        gui.label.Text = "AIM: OFF"
+    end
+end
+
+local function buildGui()
+    if gui.screen then return end
+    local parent = (gethui and gethui()) or CoreGui or PlayerGui
+
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "AimToggleGui_" .. tostring(math.random(100000, 999999))
+    sg.ResetOnSpawn = false
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg.IgnoreGuiInset = true
+    sg.DisplayOrder = 9999
+
+    local btn = Instance.new("TextButton")
+    btn.Name = "ToggleBtn"
+    btn.Size = UDim2.new(0, 140, 0, 44)
+    btn.Position = UDim2.new(0, 20, 0, 120)
+    btn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+    btn.BorderSizePixel = 2
+    btn.BorderColor3 = Color3.fromRGB(20, 20, 20)
+    btn.AutoButtonColor = false
+    btn.Text = ""
+    btn.Active = true
+    btn.Parent = sg
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "Label"
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "AIM: OFF"
+    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.GothamBold
+    lbl.Parent = btn
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = btn
+
+    sg.Parent = parent
+
+    gui.screen = sg
+    gui.btn = btn
+    gui.label = lbl
+
+    table.insert(gui.conns, btn.MouseButton1Click:Connect(function()
+        if AIM_DEAD then return end
+        if S.on and RUNNING then
+            pauseCleanup()
+        else
+            startAim()
+        end
+        updateButtonVisual()
+    end))
+
+    local function beginDrag(input)
+        gui.dragging = true
+        local pos = btn.AbsolutePosition
+        gui.dragOffset = Vector2.new(input.Position.X - pos.X, input.Position.Y - pos.Y)
+    end
+    local function moveDrag(input)
+        if not gui.dragging then return end
+        local abs = Vector2.new(input.Position.X - gui.dragOffset.X, input.Position.Y - gui.dragOffset.Y)
+        btn.Position = UDim2.new(0, abs.X, 0, abs.Y)
+    end
+    local function endDrag()
+        gui.dragging = false
+    end
+
+    table.insert(gui.conns, btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            beginDrag(input)
+        end
+    end))
+    table.insert(gui.conns, UIS.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch then
+            moveDrag(input)
+        end
+    end))
+    table.insert(gui.conns, UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            endDrag()
+        end
+    end))
+
+    updateButtonVisual()
+end
+
+local function destroyGui()
+    for _, c in ipairs(gui.conns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(gui.conns)
+    if gui.screen then
+        pcall(function() gui.screen:Destroy() end)
+    end
+    gui.screen = nil
+    gui.btn = nil
+    gui.label = nil
+end
+
+-- ===================== 生命週期 =====================
+
 local function pauseCleanup()
     S.on = false
     RUNNING = false
@@ -917,12 +1030,14 @@ local function pauseCleanup()
     pcall(cown, false)
     restoreMeleeWeapon()
     reloadPauseUntil = 0
+    updateButtonVisual()
 end
 
 local function startAim()
     if AIM_DEAD then return false end
     RUNNING = true
     S.on = true
+    updateButtonVisual()
     return true
 end
 
@@ -951,6 +1066,7 @@ local function destroyAll()
     X.allKatana = false
     restoreMeleeWeapon()
     disconnectAll()
+    destroyGui()
 
     if getgenv then
         getgenv().AimScriptDestroy = nil
@@ -966,3 +1082,6 @@ if getgenv then
     getgenv().AimScriptDestroy = destroyAll
     getgenv().AimScriptLoaded = true
 end
+
+-- 自動建立悬浮开关按钮
+pcall(buildGui)
