@@ -27,7 +27,11 @@ local S = {
     range = 1000,
     fireCooldown = 0.025,
     ignoreTeam = true,
-    katanaRange = 150,
+    katanaRange = 100,
+    enterMeleeDist = 55,
+    exitMeleeDist = 85,
+    switchCooldown = 0.4,
+    nearKatanaBlock = 50,
     wallBlockThreshold = 1.6,
     enemySpeedSkip = 150,
     camSmooth = 40,
@@ -99,7 +103,7 @@ local function isAirborne()
     return st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall
 end
 
--- ===================== 玩家速度追蹤 + 貼牆檢測 =====================
+-- ===================== 玩家速度 + 貼牆檢測 =====================
 
 local playerState = {
     lastPos = Vector3.zero, lastT = 0,
@@ -154,10 +158,6 @@ end
 
 -- ===================== 嚴格可見性驗證 =====================
 
--- 從 origin 到 pos 的射線：
---   命中目標本身 -> true
---   命中非目標物（牆 / 其他玩家 / 雜物）-> false
---   完全沒命中任何東西 -> true（路徑暢通）
 local function strictRayVisible(origin, pos, targetChar)
     local dv = pos - origin
     local dist = dv.Magnitude
@@ -170,7 +170,6 @@ end
 
 -- ===================== 取樣點生成 =====================
 
--- 頭部 5 邊緣點：頂 / 左 / 右 / 下 / 前，權重 1-5（絕對優先）
 local function getHeadSamplePoints(head)
     if not head or not head:IsA("BasePart") then return {} end
     local cf, sz = head.CFrame, head.Size
@@ -183,7 +182,6 @@ local function getHeadSamplePoints(head)
     }
 end
 
--- 身體多點：雙手 / 軀幹 / 雙腿，權重 10-23
 local function getBodySamplePoints(char)
     local points = {}
     local leftArm = char:FindFirstChild("Left Arm") or char:FindFirstChild("LeftUpperArm")
@@ -219,11 +217,9 @@ local function getBodySamplePoints(char)
     return points
 end
 
--- 最佳可見射擊點：頭部 5 邊緣（絕對優先）→ 身體多點 + 往頭方向偏移
 local function getBestRealAimPoint(char, origin)
     if not char or not origin then return nil end
 
-    -- 階段 1：頭部 5 邊緣
     local head = char:FindFirstChild("Head")
     if head and head:IsA("BasePart") then
         local headPoints = getHeadSamplePoints(head)
@@ -240,7 +236,6 @@ local function getBestRealAimPoint(char, origin)
         end
     end
 
-    -- 階段 2：身體多點
     local bodyPoints = getBodySamplePoints(char)
     local bestBody = nil
     for _, p in ipairs(bodyPoints) do
@@ -252,7 +247,6 @@ local function getBestRealAimPoint(char, origin)
     end
     if not bestBody then return nil end
 
-    -- 身體命中：往頭部方向偏移 60%，不超過頭頂，偏移後仍須可見
     if head and head:IsA("BasePart") then
         local headTopY = head.Position.Y + head.Size.Y * 0.5
         local toHead = head.Position - bestBody.pos
@@ -271,7 +265,7 @@ local function getBestRealAimPoint(char, origin)
     return bestBody.pos, bestBody.part, false
 end
 
--- ===================== 防武士刀 =====================
+-- ===================== 防武士刀（滞回 + cooldown 修复） =====================
 
 local katanaUntil = setmetatable({}, {__mode="k"})
 local function markKatana(plr, dur)
@@ -292,6 +286,7 @@ local function looksLikeKatana(obj)
     return obj.Name:lower():find("katana", 1, true) ~= nil
 end
 
+-- 增强版：加入 isKatanaActive fallback
 local function enemyHasKatana(plr)
     if not plr then return false end
     if FighterController then
@@ -306,6 +301,7 @@ local function enemyHasKatana(plr)
                         if cls == "Melee" and name:find("katana", 1, true) then
                             return true
                         end
+                        -- FighterController 说有其他装备 → 不是刀客
                         return false
                     end
                     break
@@ -314,20 +310,22 @@ local function enemyHasKatana(plr)
         end
     end
     local char = plr.Character
-    if not char then return false end
-    for _, d in ipairs(char:GetChildren()) do
-        if d:IsA("Tool") or d:IsA("Model") or d:IsA("BasePart") then
-            if looksLikeKatana(d) then return true end
-            if d:IsA("Tool") or d:IsA("Model") then
-                for _, sub in ipairs(d:GetChildren()) do
-                    if (sub:IsA("BasePart") or sub:IsA("Model")) and looksLikeKatana(sub) then
-                        return true
+    if char then
+        for _, d in ipairs(char:GetChildren()) do
+            if d:IsA("Tool") or d:IsA("Model") or d:IsA("BasePart") then
+                if looksLikeKatana(d) then return true end
+                if d:IsA("Tool") or d:IsA("Model") then
+                    for _, sub in ipairs(d:GetChildren()) do
+                        if (sub:IsA("BasePart") or sub:IsA("Model")) and looksLikeKatana(sub) then
+                            return true
+                        end
                     end
                 end
             end
         end
     end
-    return false
+    -- Fallback: 最近 1.5 秒觸發過武士刀事件
+    return isKatanaActive(plr)
 end
 
 local function nearestKatanaDistance(excludePlr)
@@ -580,7 +578,7 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
     return false
 end
 
--- ===================== 目標選擇：兩輪掃描（頭絕對優先） =====================
+-- ===================== 目標選擇 =====================
 
 local function pickTargetFromOrigin(origin)
     local m = tid(lp)
@@ -606,7 +604,7 @@ local function pickTargetFromOrigin(origin)
     end
     table.sort(cands, function(a, b) return a.d < b.d end)
 
-    -- 第一輪：頭部 5 邊緣絕對優先，任何敵人頭可見立即鎖定
+    -- 第一輪：頭部 5 邊緣絕對優先
     for i = 1, #cands do
         local c = cands[i]
         local char = c.p.Character
@@ -738,7 +736,7 @@ local function clearAim()
     resetAimSmooth()
 end
 
-local function setAimTarget(t, pos, part, isHead, fireStopped, origin)
+local function setAimTarget(t, pos, part, isHead, origin)
     X.target = t
     X.aimPos = pos
     X.aimOrigin = origin
@@ -747,7 +745,6 @@ local function setAimTarget(t, pos, part, isHead, fireStopped, origin)
     aimCache.part = part
     aimCache.isHead = isHead
     aimCache.origin = origin
-    X.allKatana = fireStopped
 end
 
 -- ===================== 每幀跟瞄 =====================
@@ -763,16 +760,14 @@ local function updateAim(dt)
     local cam = Workspace.CurrentCamera
     local myChar = lp.Character
     if not myChar or not alv(myChar) then
-        clearAim(); X.allKatana = false; rel() cown(false); return
+        clearAim(); rel() cown(false); return
     end
     local myRoot = rt()
     if not myRoot then clearAim(); rel() cown(false); return end
 
     if isPlayerBlocked() then
-        clearAim(); X.allKatana = false; rel() cown(false); return
+        clearAim(); rel() cown(false); return
     end
-
-    X.allKatana = (countKatanaNear(S.katanaRange) >= 2)
 
     local myHead = myChar:FindFirstChild("Head")
     local primaryOrigin = myRoot.Position + Vector3.new(0, 1.0, 0)
@@ -783,8 +778,6 @@ local function updateAim(dt)
     if t and (not t.Character or not alv(t.Character)) then t = nil end
 
     local pos, part, isHead = nil, nil, nil
-
-    -- 優先：對當前目標實時採樣（頭 5 邊緣 -> 身體）
     if t then
         pos, part, isHead = getBestRealAimPoint(t.Character, primaryOrigin)
         if not pos then
@@ -792,7 +785,6 @@ local function updateAim(dt)
         end
     end
 
-    -- 當前目標無可見點 / 沒有目標：立即重新掃描所有敵人（頭優先）
     if not pos then
         if now - X.lastPick > S.pickInterval then
             X.lastPick = now
@@ -806,7 +798,6 @@ local function updateAim(dt)
         end
     end
 
-    -- 定期檢查其他敵人頭部是否突然可見（比當前目標更好）
     if now - X.lastHeadScan > S.headRescanInterval then
         X.lastHeadScan = now
         if t and t.Character and alv(t.Character) then
@@ -831,7 +822,7 @@ local function updateAim(dt)
 
     if t and pos then
         local smoothPos = smoothAimPos(t, pos, dt)
-        setAimTarget(t, smoothPos, part, isHead, X.allKatana, primaryOrigin)
+        setAimTarget(t, smoothPos, part, isHead, primaryOrigin)
         cown(true)
         lookSmooth(cam, smoothPos, dt)
         fcSmooth(smoothPos, dt)
@@ -839,33 +830,47 @@ local function updateAim(dt)
     end
 
     clearAim()
-    X.allKatana = X.allKatana or false
     rel() cown(false)
 end
 
-local katanaWatch = {switched = false, originalSlot = nil}
+-- ===================== 武器切換（滞回 + cooldown） =====================
+
+local katanaWatch = {
+    switched = false,
+    originalSlot = nil,
+    lastSwitchT = 0,
+}
 
 local function ensureMeleeWeapon()
     local lf = FighterController and FighterController.LocalFighter
-    if not lf then return end
+    if not lf then return false end
     local items = lf.Items
-    if type(items) ~= "table" then return end
+    if type(items) ~= "table" then return false end
     for _, item in ipairs(items) do
         local cls = (item.Info and item.Info.Class) or item.Class
         if cls == "Melee" then
             local slot = item.Data and item.Data.ItemIndex
             if slot and slot >= 1 then
-                pcall(lf.EquipItem, lf, slot)
-                return
+                local okk = pcall(lf.EquipItem, lf, slot)
+                return okk
             end
         end
     end
+    return false
 end
 
+-- 滞回判断：切近战 < 55 / 恢复枪 > 85 / 2+ 刀客在 100 内
 local function shouldSwitchToMelee()
-    if nearestKatanaDistance() < 40 then return true end
-    if countKatanaNear(S.katanaRange) >= 2 then return true end
-    return false
+    local nearest = nearestKatanaDistance()
+    if katanaWatch.switched then
+        -- 已近战：距离够远才恢复
+        return nearest <= S.exitMeleeDist
+    else
+        -- 当前持枪：接近才切
+        if nearest <= S.enterMeleeDist then return true end
+        if countKatanaNear(S.katanaRange) >= 2 then return true end
+        return false
+    end
 end
 
 local function restoreMeleeWeapon()
@@ -884,7 +889,7 @@ addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD then return end
     updatePlayerState()
     if RUNNING and S.on and isPlayerBlocked() then
-        clearAim(); X.allKatana = false
+        clearAim()
         pcall(rel); pcall(cown, false)
         return
     end
@@ -902,26 +907,37 @@ addConn(RunService.Heartbeat:Connect(function()
     if not lf then return end
     local cur = lf.EquippedItem
     local curClass = cur and ((cur.Info and cur.Info.Class) or cur.Class)
-    if shouldSwitchToMelee() then
-        if curClass ~= "Melee" and not katanaWatch.switched then
-            katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
-            ensureMeleeWeapon()
-            katanaWatch.switched = true
+
+    local shouldSwitch = shouldSwitchToMelee()
+    local canSwitch = (now - katanaWatch.lastSwitchT) >= S.switchCooldown
+
+    if shouldSwitch then
+        if curClass ~= "Melee" and not katanaWatch.switched and canSwitch then
+            if ensureMeleeWeapon() then
+                katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
+                katanaWatch.switched = true
+                katanaWatch.lastSwitchT = now
+            end
         end
     else
-        if katanaWatch.switched then restoreMeleeWeapon() end
+        if katanaWatch.switched and canSwitch then
+            restoreMeleeWeapon()
+            katanaWatch.lastSwitchT = now
+        end
     end
 end))
 
--- ===================== 射擊（每發完整重採樣 + strict 驗證） =====================
+-- ===================== 射擊 =====================
 
 local rageLastFire = 0
 
 local function tryFire()
     if AIM_DEAD or not RUNNING or not S.on then return end
     if tick() < reloadPauseUntil then return end
-
     if isPlayerBlocked() then clearAim(); return end
+
+    -- 【关键】已切近战：完全不执行射击流程
+    if katanaWatch.switched then return end
 
     if tick() - rageLastFire < S.fireCooldown then return end
 
@@ -953,7 +969,6 @@ local function tryFire()
     local t = X.target
     local curPos, curPart, isHead = nil, nil, nil
 
-    -- 每發射前：對當前目標完整重採樣（頭 5 邊緣優先 -> 身體）
     if t and t.Character and alv(t.Character) then
         local est = enemyState[t]
         if est and est.speed and est.speed > S.enemySpeedSkip then
@@ -966,7 +981,6 @@ local function tryFire()
         end
     end
 
-    -- 當前目標當下完全不可見 → 完整重新掃描所有敵人（頭優先）
     if not curPos then
         local nt, npos, npart, nhead = pickTargetFromOrigin(primaryOrigin)
         if not nt then
@@ -982,7 +996,6 @@ local function tryFire()
 
     if not t or not curPos or not t.Character then return end
 
-    -- 最終嚴格驗證：射線必須「真實命中目標本身」
     if not strictRayVisible(primaryOrigin, curPos, t.Character) then
         rageLastFire = tick() + 0.02
         return
@@ -992,18 +1005,22 @@ local function tryFire()
     local distToEnemy = enemyRoot and (enemyRoot.Position - myRoot.Position).Magnitude or 9999
     if distToEnemy < 3 then return end
 
+    -- ============ 防武士刀（精準化） ============
     if myClass == "Gun" then
+        -- 1. 目标本身就是刀客 → 立刻停射
         if enemyHasKatana(t) then
             markKatana(t, 1.5)
-            rageLastFire = tick() + 0.15; return
+            rageLastFire = tick() + 0.15
+            return
         end
-        if nearestKatanaDistance(t) < S.katanaRange then
-            rageLastFire = tick() + 0.12; return
+        -- 2. 极近距离有刀客（50 studs）→ 停射，等待切近战
+        if nearestKatanaDistance(t) < S.nearKatanaBlock then
+            rageLastFire = tick() + 0.12
+            return
         end
     end
-    if X.allKatana and myClass == "Gun" then return end
 
-    setAimTarget(t, curPos, curPart, isHead, X.allKatana, primaryOrigin)
+    setAimTarget(t, curPos, curPart, isHead, primaryOrigin)
 
     rageLastFire = tick()
     local aimCF = CFrame.lookAt(primaryOrigin, curPos)
@@ -1042,7 +1059,7 @@ end)
 
 addConn(lp.CharacterAdded:Connect(function()
     if AIM_DEAD then return end
-    clearAim(); X.allKatana = false
+    clearAim()
     rel() cown(false)
 end))
 
@@ -1171,7 +1188,7 @@ UIS.InputChanged:Connect(function(i)
     if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
     local d = i.Position - dragStart
     if d.Magnitude < 6 then return end
-    dragTarget.Position = UDim2.new(startPos.X.Scale, startPos.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    dragTarget.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 end)
 
 UIS.InputEnded:Connect(function(i)
