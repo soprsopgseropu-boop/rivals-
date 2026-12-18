@@ -58,7 +58,6 @@ addConn(lp.CharacterAdded:Connect(function(c)
     rq.FilterDescendantsInstances = playerFilter
 end))
 
--- 修正：ray 沒打中任何東西時，若 pos 靠近目標主要部位則視為可見
 local function hitsTarget(origin, pos, targetChar)
     local dv = pos - origin
     local dist = dv.Magnitude
@@ -96,7 +95,6 @@ local function alv(c)
         and c:IsDescendantOf(Workspace)
 end
 
--- 僅使用角色實際發射位置，避免 camera 穿牆誤判
 local multiOrigins = {}
 local function getFireOrigins()
     table.clear(multiOrigins)
@@ -352,7 +350,6 @@ local function ok(p, m)
     return true
 end
 
--- R6 / R15 頭部多點取樣
 local function getHeadPoints(head)
     if not head then return {} end
     local p = head.Position
@@ -369,7 +366,6 @@ local function getHeadPoints(head)
     }
 end
 
--- R6 / R15 身體部件列表
 local function getBodyParts(char)
     local list = {}
     local names = {
@@ -405,7 +401,6 @@ local function checkBodyMulti(char, origins)
     return nil, nil, nil
 end
 
--- 取得當下最佳可見射擊點：頭部多點優先 -> 身體
 local function getBestAimPoint(char, origins)
     if not char or not origins or #origins == 0 then return nil end
     local head = char:FindFirstChild("Head")
@@ -693,7 +688,6 @@ local function updateAim(dt)
         return
     end
 
-    -- 每幀即時取得最佳點，敵人露頭立即切換頭部
     local pos, part, isHead, origin = getBestAimPoint(t.Character, origins)
     if pos then
         setAimTarget(t, pos, part, isHead, X.allKatana, origin)
@@ -822,7 +816,6 @@ local function tryFire()
     local myRoot = rt()
     if not myRoot then return end
 
-    -- 每次射擊前即時重新取得最佳可見點
     local curPos, curPart, isHead, bestOrigin = getBestAimPoint(t.Character, origins)
     if not curPos or not bestOrigin then return end
     if not hitsTarget(bestOrigin, curPos, t.Character) then return end
@@ -902,7 +895,7 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
--- ===================== GUI 开关按钮 =====================
+-- ===================== GUI =====================
 local gui = { screen = nil, btn = nil, label = nil, dragging = false, dragOffset = Vector2.new(), conns = {} }
 
 local function updateButtonVisual()
@@ -917,20 +910,26 @@ local function updateButtonVisual()
     end
 end
 
+local function trySetParent(sg, p)
+    if not p then return false end
+    local ok = pcall(function() sg.Parent = p end)
+    if ok and sg.Parent ~= nil then return true end
+    return false
+end
+
 local function buildGui()
     if gui.screen then return end
-    local parent = (gethui and gethui()) or CoreGui or PlayerGui
 
     local sg = Instance.new("ScreenGui")
     sg.Name = "AimToggleGui_" .. tostring(math.random(100000, 999999))
     sg.ResetOnSpawn = false
     sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     sg.IgnoreGuiInset = true
-    sg.DisplayOrder = 9999
+    sg.DisplayOrder = 2147483647
 
     local btn = Instance.new("TextButton")
     btn.Name = "ToggleBtn"
-    btn.Size = UDim2.new(0, 140, 0, 44)
+    btn.Size = UDim2.new(0, 150, 0, 50)
     btn.Position = UDim2.new(0, 20, 0, 120)
     btn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
     btn.BorderSizePixel = 2
@@ -954,7 +953,27 @@ local function buildGui()
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = btn
 
-    sg.Parent = parent
+    local parents = {}
+    if gethui then
+        local ok, h = pcall(gethui)
+        if ok and h then parents[#parents + 1] = h end
+    end
+    parents[#parents + 1] = CoreGui
+    parents[#parents + 1] = PlayerGui
+
+    local attached = false
+    for _, p in ipairs(parents) do
+        if trySetParent(sg, p) then
+            attached = true
+            break
+        end
+    end
+
+    if not attached then
+        warn("[Aim] 無法建立按鈕 GUI：所有 parent 皆失敗")
+        pcall(function() sg:Destroy() end)
+        return
+    end
 
     gui.screen = sg
     gui.btn = btn
@@ -1004,6 +1023,7 @@ local function buildGui()
     end))
 
     updateButtonVisual()
+    print("[Aim] 按鈕已建立, parent = " .. tostring(sg.Parent and sg.Parent:GetFullName()))
 end
 
 local function destroyGui()
@@ -1083,5 +1103,7 @@ if getgenv then
     getgenv().AimScriptLoaded = true
 end
 
--- 自動建立悬浮开关按钮
-pcall(buildGui)
+local okBuild, errBuild = pcall(buildGui)
+if not okBuild then
+    warn("[Aim] buildGui 失敗：" .. tostring(errBuild))
+end
