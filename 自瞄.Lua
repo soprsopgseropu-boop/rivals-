@@ -27,61 +27,7 @@ local S = {
     range = 1000,
     fireCooldown = 0.025,
     ignoreTeam = true,
-    bulletRadius = 0.18,   -- 子彈半徑（studs），越大對牆越保守
-    searchCooldown = 0.08, -- 重新掃描瞄準點的間隔（秒）
 }
-
--- 開關按鈕放在腳本最前面建立，確保就算後面初始化出錯，按鈕也會先出現
-local toggleGui, toggleBtn, refreshToggleButton
-do
-    toggleGui = Instance.new("ScreenGui")
-    toggleGui.Name = "PrecisionAimToggle"
-    toggleGui.ResetOnSpawn = false
-    toggleGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    local ok = pcall(function()
-        toggleGui.Parent = (gethui and gethui()) or CoreGui
-    end)
-    if not ok then
-        pcall(function() toggleGui.Parent = lp:WaitForChild("PlayerGui") end)
-    end
-
-    toggleBtn = Instance.new("TextButton")
-    toggleBtn.Name = "AimToggle"
-    toggleBtn.Size = UDim2.fromOffset(186, 48)
-    toggleBtn.Position = UDim2.new(0.5, -93, 0, 72)
-    toggleBtn.Text = "自瞄：關"
-    toggleBtn.TextSize = 15
-    toggleBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 66)
-    toggleBtn.TextColor3 = Color3.new(1, 1, 1)
-    toggleBtn.BorderSizePixel = 0
-    toggleBtn.AutoButtonColor = false
-    toggleBtn.Parent = toggleGui
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 10)
-    corner.Parent = toggleBtn
-
-    refreshToggleButton = function()
-        if not toggleBtn then return end
-        local on = S.on and RUNNING and not AIM_DEAD
-        toggleBtn.Text = on and "自瞄：開" or "自瞄：關"
-        toggleBtn.BackgroundColor3 = on
-            and Color3.fromRGB(0, 150, 80)
-            or Color3.fromRGB(55, 55, 66)
-    end
-    refreshToggleButton()
-
-    toggleBtn.MouseButton1Click:Connect(function()
-        local startFn = getgenv and getgenv().AimScriptStart
-        local stopFn = getgenv and getgenv().AimScriptStop
-        if S.on and RUNNING then
-            if stopFn then stopFn() end
-        elseif startFn then
-            startFn()
-        end
-        refreshToggleButton()
-    end)
-end
 
 local conns = {}
 local function addConn(c)
@@ -112,42 +58,27 @@ addConn(lp.CharacterAdded:Connect(function(c)
     rq.FilterDescendantsInstances = playerFilter
 end))
 
--- 射前模擬：用子彈半徑做球體掃掠，第一個命中的必須是目標角色本人
-local function shotHitsTarget(origin, pos, targetChar)
+-- 修正：路徑無阻擋時應視為可見；若 pos 偏離目標則視為不可見
+local function hitsTarget(origin, pos, targetChar)
     local dv = pos - origin
-    if dv.Magnitude < 0.05 then return false end
-    local res = Workspace:Spherecast(origin, S.bulletRadius, dv, rq)
-    if not res then return false end
+    local dist = dv.Magnitude
+    if dist < 0.75 then return true end
+    local res = Workspace:Raycast(origin, dv, rq)
+    if not res then
+        -- ray 沒打中任何東西：確認 pos 是否真的靠近目標主要部位
+        local head = targetChar:FindFirstChild("Head")
+        if head and (head.Position - pos).Magnitude < 4 then return true end
+        local root = targetChar:FindFirstChild("HumanoidRootPart")
+        if root and (root.Position - pos).Magnitude < 5 then return true end
+        local torso = targetChar:FindFirstChild("Torso") or targetChar:FindFirstChild("UpperTorso")
+        if torso and (torso.Position - pos).Magnitude < 5 then return true end
+        return false
+    end
     local inst = res.Instance
-    return inst == targetChar or inst:IsDescendantOf(targetChar)
-end
-
--- 涵蓋角色實際可能發射子彈的位置；攝影機點位刻意不放進來，避免越牆看到卻由低處開火
-local function shotOrigins()
-    local list = {}
-    local c = lp.Character
-    if not c then return list end
-    local head = c:FindFirstChild("Head")
-    local root = c:FindFirstChild("HumanoidRootPart")
-    if head and head:IsA("BasePart") then
-        list[#list + 1] = head.Position
+    if inst == targetChar or inst:IsDescendantOf(targetChar) then
+        return true
     end
-    if root and root:IsA("BasePart") then
-        list[#list + 1] = root.Position + Vector3.new(0, 1, 0)
-        list[#list + 1] = root.Position
-    end
-    return list
-end
-
-local function clearFromAllOrigins(pos, targetChar, origins)
-    if not origins then origins = shotOrigins() end
-    if #origins == 0 then return false, nil end
-    for i = 1, #origins do
-        if not shotHitsTarget(origins[i], pos, targetChar) then
-            return false, nil
-        end
-    end
-    return true, origins[1]
+    return false
 end
 
 local function hm()
@@ -164,6 +95,35 @@ local function alv(c)
     return h.Health > .001
         and h:GetState() ~= Enum.HumanoidStateType.Dead
         and c:IsDescendantOf(Workspace)
+end
+
+-- 僅使用角色實際可能發射的位置，避免 camera 穿牆誤判
+local multiOrigins = {}
+local function getFireOrigins()
+    table.clear(multiOrigins)
+    local char = lp.Character
+    if not char then return multiOrigins end
+    local head = char:FindFirstChild("Head")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if head and head:IsA("BasePart") then
+        multiOrigins[#multiOrigins + 1] = head.Position
+    end
+    if root and root:IsA("BasePart") then
+        multiOrigins[#multiOrigins + 1] = root.Position + Vector3.new(0, 1.5, 0)
+        multiOrigins[#multiOrigins + 1] = root.Position
+    end
+    return multiOrigins
+end
+
+-- 依 origins 順序（head 優先）回傳第一個可見的 origin
+local function isVisibleAnyOriginWithBest(pos, targetChar, origins)
+    if not origins then return nil end
+    for i = 1, #origins do
+        if hitsTarget(origins[i], pos, targetChar) then
+            return origins[i]
+        end
+    end
+    return nil
 end
 
 local katanaUntil = setmetatable({}, {__mode="k"})
@@ -346,9 +306,9 @@ local X = {
     target = nil,
     aimPos = nil,
     aimOrigin = nil,
-    aimPart = nil,
-    aimOffset = nil,
     allKatana = false,
+    lastPick = 0,
+    lastSwitch = 0,
 }
 
 local function tid(p)
@@ -394,89 +354,75 @@ local function ok(p, m)
     return true
 end
 
-local HITBOX_HEAD = {"HitboxHead", "HitboxHeadSmall", "PhysicalHitboxHead"}
-local HITBOX_BODY = {"HitboxBody", "HitboxBodySmall"}
-local FALLBACK_PARTS = {"Head", "UpperTorso", "LowerTorso", "Torso", "HumanoidRootPart"}
+-- R6 / R15 兼容頭部取點
+local function getHeadPoints(head)
+    if not head then return {} end
+    local p = head.Position
+    local s = head.Size
+    local x, y, z = s.X, s.Y, s.Z
+    return {
+        p,
+        p + Vector3.new(0, y * 0.45, 0),
+        p - Vector3.new(0, y * 0.45, 0),
+        p + Vector3.new(x * 0.35, 0, 0),
+        p - Vector3.new(x * 0.35, 0, 0),
+        p + Vector3.new(0, 0, z * 0.35),
+        p - Vector3.new(0, 0, z * 0.35),
+    }
+end
 
-local function aimParts(char)
-    local heads, bodies, fallback = {}, {}, {}
+-- R6 / R15 身體部件列表
+local function getBodyParts(char)
+    local list = {}
+    local names = {
+        "UpperTorso", "LowerTorso", "Torso",
+        "LeftUpperArm", "RightUpperArm", "Left Arm", "Right Arm",
+        "LeftUpperLeg", "RightUpperLeg", "Left Leg", "Right Leg",
+    }
     local seen = {}
-    local function add(list, name)
-        local p = char:FindFirstChild(name)
-        if p and p:IsA("BasePart") and p.CanQuery ~= false and not seen[p] then
+    for _, n in ipairs(names) do
+        local p = char:FindFirstChild(n)
+        if p and p:IsA("BasePart") and not seen[p] then
             seen[p] = true
             list[#list + 1] = p
         end
     end
-    for _, n in ipairs(HITBOX_HEAD) do add(heads, n) end
-    for _, n in ipairs(HITBOX_BODY) do add(bodies, n) end
-    for _, n in ipairs(FALLBACK_PARTS) do add(fallback, n) end
-    return {heads, bodies, fallback}, {true, false, false}
+    return list
 end
 
--- 命中盒內的控制點：中心 + 6 個軸向 + 8 個角，全部依部件當前的 CFrame 即時換算
-local AIM_OFFSETS = {}
-do
-    local tmp = {Vector3.new(0, 0, 0)}
-    for _, sign in ipairs({0.38, -0.38}) do
-        tmp[#tmp + 1] = Vector3.new(sign, 0, 0)
-        tmp[#tmp + 1] = Vector3.new(0, sign, 0)
-        tmp[#tmp + 1] = Vector3.new(0, 0, sign)
+local function checkBodyMulti(char, origins)
+    if not origins or #origins == 0 then return nil, nil, nil end
+    local parts = getBodyParts(char)
+    for _, part in ipairs(parts) do
+        local pos = part.Position
+        local origin = isVisibleAnyOriginWithBest(pos, char, origins)
+        if origin then return pos, part, origin end
+        local offs = {Vector3.new(0, part.Size.Y * 0.3, 0), Vector3.new(0, -part.Size.Y * 0.3, 0)}
+        for _, off in ipairs(offs) do
+            local op = pos + off
+            local o2 = isVisibleAnyOriginWithBest(op, char, origins)
+            if o2 then return op, part, o2 end
+        end
     end
-    for _, x in ipairs({0.38, -0.38}) do
-        for _, y in ipairs({0.38, -0.38}) do
-            for _, z in ipairs({0.38, -0.38}) do
-                tmp[#tmp + 1] = Vector3.new(x, y, z)
+    return nil, nil, nil
+end
+
+-- 取得當下最佳可見射擊點：頭部多點優先 -> 身體
+local function getBestAimPoint(char, origins)
+    if not char or not origins or #origins == 0 then return nil end
+    local head = char:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        for _, hp in ipairs(getHeadPoints(head)) do
+            local origin = isVisibleAnyOriginWithBest(hp, char, origins)
+            if origin then
+                return hp, head, true, origin
             end
         end
     end
-    table.sort(tmp, function(a, b)
-        local da = a.X * a.X + a.Y * a.Y + a.Z * a.Z
-        local db = b.X * b.X + b.Y * b.Y + b.Z * b.Z
-        if da == db then return a.Y > b.Y end
-        return da < db
-    end)
-    AIM_OFFSETS = tmp
+    local bp, bpart, borigin = checkBodyMulti(char, origins)
+    if bp then return bp, bpart, false, borigin end
+    return nil
 end
-
-local function aimPointFromPart(part, f)
-    local s = part.Size
-    return part.CFrame:PointToWorldSpace(Vector3.new(s.X * f.X, s.Y * f.Y, s.Z * f.Z))
-end
-
--- maxOffset=1 只測各命中盒中心；#AIM_OFFSETS 會測整個命中盒的邊角控制點
-local function findAimPoint(char, origins, maxOffset)
-    local groups, headFlags = aimParts(char)
-    if not origins then origins = shotOrigins() end
-    maxOffset = math.min(maxOffset or #AIM_OFFSETS, #AIM_OFFSETS)
-    local seen = {}
-    for gi = 1, #groups do
-        local parts = groups[gi]
-        for pi = 1, #parts do
-            local part = parts[pi]
-            if part.Parent and part.CanQuery ~= false then
-                for oi = 1, maxOffset do
-                    local f = AIM_OFFSETS[oi]
-                    local pt = aimPointFromPart(part, f)
-                    local key = string.format("%d:%d:%d",
-                        math.floor(pt.X * 10 + 0.5),
-                        math.floor(pt.Y * 10 + 0.5),
-                        math.floor(pt.Z * 10 + 0.5))
-                    if not seen[key] then
-                        seen[key] = true
-                        local clear, origin = clearFromAllOrigins(pt, char, origins)
-                        if clear then
-                            return pt, part, f, headFlags[gi], origin
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return nil, nil, nil, false, nil
-end
-
-local aimCache = { target = nil, pos = nil, part = nil, isHead = false, origin = nil, offset = nil }
 
 local enemyState = setmetatable({}, {__mode="k"})
 
@@ -563,10 +509,11 @@ local function isPathBlockedByKatana(origin, targetPos, excludeChar)
     return false
 end
 
+-- 重新選擇目標：按距離 + Katana 威脅 + 頭部可見性評分
 local function pickTarget(origins)
     local m = tid(lp)
     local myRoot = rt()
-    if not myRoot then return nil, nil, false, nil, false, nil, nil end
+    if not myRoot then return nil end
     local cands = {}
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= lp and ok(p, m) then
@@ -584,44 +531,34 @@ local function pickTarget(origins)
     end
     table.sort(cands, function(a, b) return a.d < b.d end)
 
-    local katanaCount = 0
-    for _, c in ipairs(cands) do
-        if c.katana then katanaCount += 1 end
-    end
-
-    local eligible = {}
-    if katanaCount >= 2 then
-        for _, c in ipairs(cands) do
-            if c.katana then eligible[#eligible + 1] = { c = c, fireStopped = true } end
-        end
-    else
-        for _, c in ipairs(cands) do
-            if not c.katana then eligible[#eligible + 1] = { c = c, fireStopped = false } end
-        end
-        if katanaCount == 1 then
-            for _, c in ipairs(cands) do
-                if c.katana then eligible[#eligible + 1] = { c = c, fireStopped = true } end
-            end
-        end
-    end
-
-    -- 先試各命中盒中心；全部被擋時再逐個命中盒測內部邊角，避免只從單一點判定死角
-    for pass = 1, 2 do
-        local maxOffset = pass == 1 and 1 or #AIM_OFFSETS
-        for _, e in ipairs(eligible) do
-            local c = e.c
-            local char = c.p.Character
-            if char and c.p.Parent == Players then
-                local pt, part, f, isHead, origin = findAimPoint(char, origins, maxOffset)
-                if pt then
-                    return c.p, pt, e.fireStopped, part, isHead, origin, f
+    local best = nil
+    for i = 1, #cands do
+        local c = cands[i]
+        local char = c.p.Character
+        if char then
+            local pos, part, isHead, origin = getBestAimPoint(char, origins)
+            if pos then
+                local score = c.d
+                if c.katana and c.d < 60 then score = score * 0.5 end
+                if isHead then score = score * 0.9 end
+                if not best or score < best.score then
+                    best = {
+                        p = c.p, pos = pos, part = part,
+                        isHead = isHead, origin = origin,
+                        score = score, d = c.d, katana = c.katana,
+                    }
                 end
+                if best and best.d < 30 and best.isHead then break end
             end
         end
     end
-
-    return nil, nil, false, nil, false, nil, nil
+    if best then
+        return best.p, best.pos, best.part, best.isHead, best.origin
+    end
+    return nil
 end
+
+local aimCache = { target = nil, pos = nil, part = nil, isHead = false, origin = nil }
 
 local function cown(on)
     local cam = Workspace.CurrentCamera
@@ -662,31 +599,24 @@ end
 
 local function clearAim()
     X.target, X.aimPos, X.aimOrigin = nil, nil, nil
-    X.aimPart, X.aimOffset = nil, nil
     aimCache.target = nil
     aimCache.pos = nil
     aimCache.part = nil
     aimCache.isHead = false
     aimCache.origin = nil
-    aimCache.offset = nil
 end
 
-local function setAimTarget(t, pos, part, isHead, fireStopped, origin, offset)
+local function setAimTarget(t, pos, part, isHead, fireStopped, origin)
     X.target = t
     X.aimPos = pos
     X.aimOrigin = origin
-    X.aimPart = part
-    X.aimOffset = offset
     aimCache.target = t
     aimCache.pos = pos
     aimCache.part = part
     aimCache.isHead = isHead
     aimCache.origin = origin
-    aimCache.offset = offset
     X.allKatana = fireStopped
 end
-
-local nextAimSearch = 0
 
 local function updateAim(dt)
     if AIM_DEAD or not RUNNING or not S.on then
@@ -694,57 +624,103 @@ local function updateAim(dt)
         return
     end
     local cam = Workspace.CurrentCamera
-    local origins = shotOrigins()
+    local origins = getFireOrigins()
     if #origins == 0 then
         clearAim()
         X.allKatana = false
-        rel() cown(false) return
+        rel() cown(false)
+        return
     end
     local myChar = lp.Character
     if not myChar or not alv(myChar) then
         clearAim()
         X.allKatana = false
-        rel() cown(false) return
+        rel() cown(false)
+        return
+    end
+    local myRoot = rt()
+    if not myRoot then
+        clearAim()
+        rel() cown(false)
+        return
     end
 
     X.allKatana = (countKatanaNear(150) >= 2)
 
+    local now = tick()
     local t = X.target
 
-    -- 已鎖定的點每一幀都依命中盒的新位置重新計算，敵人移動或轉身時持續更新
-    if t and t.Character and alv(t.Character) and aimCache.part and aimCache.offset then
-        local part = aimCache.part
-        if part.Parent and part:IsDescendantOf(t.Character) and part.CanQuery ~= false then
-            local curPos = aimPointFromPart(part, aimCache.offset)
-            local clear, origin = clearFromAllOrigins(curPos, t.Character, origins)
-            if clear then
-                X.aimPos = curPos
-                X.aimOrigin = origin
-                aimCache.pos = curPos
-                aimCache.origin = origin
-                cown(true); look(cam, curPos); fc(curPos)
-                return
+    -- 定期重新評估目標，避免一直鎖在舊目標
+    local shouldRepick = false
+    if not t or not t.Character or not alv(t.Character) then
+        shouldRepick = true
+    elseif now - X.lastPick > 0.10 then
+        shouldRepick = true
+    end
+
+    if shouldRepick and now - X.lastPick > 0.06 then
+        X.lastPick = now
+        local newT, newPos, newPart, newIsHead, newOrigin = pickTarget(origins)
+        if newT and newPos then
+            local switch = true
+            if t and t.Character and alv(t.Character) and t ~= newT then
+                -- 若當前目標仍可見且新目標沒有明顯更近，避免抖動
+                local curBest = getBestAimPoint(t.Character, origins)
+                if curBest then
+                    local curRoot = t.Character:FindFirstChild("HumanoidRootPart")
+                    local newRoot = newT.Character and newT.Character:FindFirstChild("HumanoidRootPart")
+                    if curRoot and newRoot then
+                        local dCur = (curRoot.Position - myRoot.Position).Magnitude
+                        local dNew = (newRoot.Position - myRoot.Position).Magnitude
+                        local newIsKatanaThreat = enemyState[newT] and enemyState[newT].hasKatana and dNew < 60
+                        if dNew > dCur * 0.85 and not newIsKatanaThreat then
+                            switch = false
+                        end
+                    end
+                end
             end
+            if switch then
+                if newT ~= t then X.lastSwitch = now end
+                setAimTarget(newT, newPos, newPart, newIsHead, X.allKatana, newOrigin)
+                t = newT
+            end
+        elseif not t or not t.Character or not alv(t.Character) then
+            clearAim()
+            X.allKatana = X.allKatana or false
+            rel() cown(false)
+            return
+        end
+    end
+
+    if not t or not t.Character or not alv(t.Character) then
+        clearAim()
+        rel() cown(false)
+        return
+    end
+
+    -- 每幀即時重新取得最佳點（敵人露頭立即切換頭部）
+    local pos, part, isHead, origin = getBestAimPoint(t.Character, origins)
+    if pos then
+        setAimTarget(t, pos, part, isHead, X.allKatana, origin)
+        cown(true)
+        look(cam, pos)
+        fc(pos)
+        return
+    end
+
+    -- 目標目前無可見點，嘗試立即換目標
+    if now - X.lastPick > 0.05 then
+        X.lastPick = now
+        local newT, newPos, newPart, newIsHead, newOrigin = pickTarget(origins)
+        if newT and newPos then
+            setAimTarget(newT, newPos, newPart, newIsHead, X.allKatana, newOrigin)
+            cown(true) look(cam, newPos) fc(newPos)
+            return
         end
     end
 
     clearAim()
-
-    -- 重新搜尋會做較多 Spherecast，限制頻率避免手機掉幀
-    if tick() < nextAimSearch then
-        rel() cown(false)
-        return
-    end
-    nextAimSearch = tick() + (S.searchCooldown or 0.08)
-
-    local newT, newPos, fireStopped, newPart, newHead, newOrigin, newOffset = pickTarget(origins)
-    if newT and newPos then
-        setAimTarget(newT, newPos, newPart, newHead, fireStopped, newOrigin, newOffset)
-        cown(true); look(cam, newPos); fc(newPos)
-        return
-    end
-
-    X.allKatana = X.allKatana or fireStopped or false
+    X.allKatana = X.allKatana or false
     rel() cown(false)
 end
 
@@ -847,10 +823,15 @@ local function tryFire()
         if maxAmmo and ammo and ammo <= 0 then return end
     end
 
-    local origins = shotOrigins()
+    local origins = getFireOrigins()
     if #origins == 0 then return end
     local myRoot = rt()
     if not myRoot then return end
+
+    -- 每次射擊前即時重新取得最佳可見點，避免使用過時位置
+    local curPos, curPart, isHead, bestOrigin = getBestAimPoint(t.Character, origins)
+    if not curPos or not bestOrigin then return end
+    if not hitsTarget(bestOrigin, curPos, t.Character) then return end
 
     if X.allKatana and myClass == "Gun" then return end
 
@@ -878,25 +859,7 @@ local function tryFire()
         end
     end
 
-    local part = aimCache.part
-    local offsetFactor = aimCache.offset
-    if not part or not offsetFactor or not part.Parent or not t.Character
-        or not part:IsDescendantOf(t.Character) or part.CanQuery == false then
-        clearAim()
-        return
-    end
-
-    -- 用命中盒目前的最新位置重新取點
-    local curPos = aimPointFromPart(part, offsetFactor)
-    X.aimPos = curPos
-
-    -- 真正發射前再掃一次：子彈球體從所有可能發射原點出發，第一個命中的必須是目標角色
-    local clear, bestOrigin = clearFromAllOrigins(curPos, t.Character, origins)
-    if not clear then
-        clearAim()
-        return
-    end
-    X.aimOrigin = bestOrigin
+    setAimTarget(t, curPos, curPart, isHead, X.allKatana, bestOrigin)
 
     if myClass == "Gun" and isPathBlockedByKatana(bestOrigin, curPos, t.Character) then
         rageLastFire = tick() + 0.15
@@ -905,7 +868,8 @@ local function tryFire()
 
     rageLastFire = tick()
     local aimCF = CFrame.lookAt(bestOrigin, curPos)
-    local targetCF = part.CFrame
+    local head = t.Character:FindFirstChild("Head")
+    local targetCF = head and head.CFrame or CFrame.new(curPos)
     local offset = Vector3.new(
         (math.random() - 0.5) * 0.01,
         (math.random() - 0.5) * 0.01,
@@ -916,7 +880,7 @@ local function tryFire()
         [utf8.char(1)] = {
             [utf8.char(0)] = Util:EncodeCFrame(aimCF),
             [utf8.char(1)] = Util:EncodeCFrame(targetCF),
-            [utf8.char(2)] = part,
+            [utf8.char(2)] = head or t.Character:FindFirstChild("HumanoidRootPart") or t.Character,
             [utf8.char(3)] = Util:EncodeCFrame(objSpace),
         }
     }
@@ -953,14 +917,12 @@ local function pauseCleanup()
     pcall(cown, false)
     restoreMeleeWeapon()
     reloadPauseUntil = 0
-    if refreshToggleButton then refreshToggleButton() end
 end
 
 local function startAim()
     if AIM_DEAD then return false end
     RUNNING = true
     S.on = true
-    if refreshToggleButton then refreshToggleButton() end
     return true
 end
 
@@ -986,16 +948,9 @@ local function destroyAll()
     X.target = nil
     X.aimPos = nil
     X.aimOrigin = nil
-    X.aimPart = nil
-    X.aimOffset = nil
     X.allKatana = false
     restoreMeleeWeapon()
     disconnectAll()
-    if toggleGui then
-        pcall(function() toggleGui:Destroy() end)
-        toggleGui = nil
-        toggleBtn = nil
-    end
 
     if getgenv then
         getgenv().AimScriptDestroy = nil
@@ -1011,4 +966,3 @@ if getgenv then
     getgenv().AimScriptDestroy = destroyAll
     getgenv().AimScriptLoaded = true
 end
-refreshToggleButton()
