@@ -28,6 +28,8 @@ local S = {
     fireCooldown = 0.025,
     ignoreTeam = true,
     katanaRange = 150,
+    wallBlockThreshold = 1.6,  -- 距離牆 < 此值視為貼牆
+    enemySpeedSkip = 150,       -- 敵人速度超過此值視為瞬移，不射
 }
 
 local conns = {}
@@ -59,6 +61,23 @@ addConn(lp.CharacterAdded:Connect(function(c)
     rq.FilterDescendantsInstances = playerFilter
 end))
 
+-- 牆壁檢測用的 raycast 參數（排除自己）
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+wallParams.RespectCanCollide = false
+local wallFilter = {}
+wallParams.FilterDescendantsInstances = wallFilter
+local function syncWallFilter()
+    wallFilter[1] = lp.Character
+    wallParams.FilterDescendantsInstances = wallFilter
+end
+if lp.Character then syncWallFilter() end
+addConn(lp.CharacterAdded:Connect(function()
+    if AIM_DEAD then return end
+    task.wait()
+    syncWallFilter()
+end))
+
 local function hm()
     local c = lp.Character
     return c and c:FindFirstChildOfClass("Humanoid")
@@ -82,8 +101,67 @@ local function isAirborne()
         or state == Enum.HumanoidStateType.Freefall
 end
 
--- ===================== 5 点边缘采样（头×3 + 双手 + 双腿） =====================
--- 权重越小越优先：头部 1/2/3 永远最高优先
+-- ===================== 玩家速度追踪 + 貼牆/進牆檢測 =====================
+
+local playerState = {
+    lastPos = Vector3.zero,
+    lastT = 0,
+    vel = Vector3.zero,
+    speed = 0,
+    prevSpeed = 0,
+}
+
+local function updatePlayerState()
+    local r = rt()
+    if not r then return end
+    local now = tick()
+    if playerState.lastT > 0 then
+        local dt = now - playerState.lastT
+        if dt > 0.01 and dt < 0.5 then
+            local dp = r.Position - playerState.lastPos
+            playerState.vel = dp / dt
+            playerState.prevSpeed = playerState.speed
+            playerState.speed = dp.Magnitude / dt
+        end
+    end
+    playerState.lastPos = r.Position
+    playerState.lastT = now
+end
+
+local WALL_DIRS = {
+    Vector3.new(1, 0, 0), Vector3.new(-1, 0, 0),
+    Vector3.new(0, 0, 1), Vector3.new(0, 0, -1),
+}
+
+-- 玩家貼牆/進牆檢測：水平 4 方向 raycast，至少 2 面距離 < threshold 視為貼牆/進牆
+local function isPlayerWallStuck()
+    local r = rt()
+    if not r then return false end
+    local pos = r.Position
+    local blocked = 0
+    for _, d in ipairs(WALL_DIRS) do
+        local res = Workspace:Raycast(pos, d * 3, wallParams)
+        if res and res.Distance < S.wallBlockThreshold then
+            blocked = blocked + 1
+        end
+    end
+    return blocked >= 2
+end
+
+-- 玩家速度突降（可能撞牆）檢測：前一刻高速、現在接近靜止
+local function isPlayerSpeedDrop()
+    return playerState.prevSpeed > 10 and playerState.speed < 3
+end
+
+-- 玩家是否剛進牆/卡住（速度低 + 貼牆）
+local function isPlayerBlocked()
+    if isPlayerWallStuck() then return true end
+    if isPlayerSpeedDrop() then return true end
+    return false
+end
+
+-- ===================== 5 點邊緣採樣（頭×3 + 雙手 + 雙腿） =====================
+
 local function get5PointEdges(char)
     local points = {}
     if not char then return points end
@@ -149,8 +227,7 @@ local function get5PointEdges(char)
     return points
 end
 
--- 實時取得：從 origin 到敵人當前真實身體的最佳可命中點
--- 頭部 3 點最優先；若只可見身體，則把瞄準點往頭部方向偏移（不超過頭頂）
+-- 頭部 3 點最優先；身體命中時往頭部方向偏移（不超過頭頂）
 local function getBestRealAimPoint(char, origin)
     if not char or not origin then return nil end
     local points = get5PointEdges(char)
@@ -171,12 +248,10 @@ local function getBestRealAimPoint(char, origin)
 
     if not best then return nil end
 
-    -- 頭部命中：直接回傳
     if best.isHead then
         return best.pos, best.part, true
     end
 
-    -- 身體命中：把瞄準點往頭部方向偏移（上限不超過頭頂）
     local head = char:FindFirstChild("Head")
     if head and head:IsA("BasePart") then
         local headTopY = head.Position.Y + head.Size.Y * 0.5
@@ -184,11 +259,9 @@ local function getBestRealAimPoint(char, origin)
         if toHead.Magnitude > 0.5 then
             local offset = toHead.Unit * (toHead.Magnitude * 0.6)
             local newPos = best.pos + offset
-            -- Y 不可超過頭頂
             if newPos.Y > headTopY then
                 newPos = Vector3.new(newPos.X, headTopY, newPos.Z)
             end
-            -- 驗證偏移後路徑仍命中目標（避免偏移到空中或牆上）
             local odv = newPos - origin
             if odv.Magnitude > 0.5 then
                 local ores = Workspace:Raycast(origin, odv, rq)
@@ -211,7 +284,7 @@ local function pathClear(origin, pos, targetChar)
     return inst == targetChar or inst:IsDescendantOf(targetChar)
 end
 
--- ===================== 防武士刀（保留 + 實時） =====================
+-- ===================== 防武士刀 =====================
 
 local katanaUntil = setmetatable({}, {__mode="k"})
 local function markKatana(plr, dur)
@@ -459,6 +532,8 @@ local function ok(p, m)
     return true
 end
 
+-- ===================== 敵人狀態（速度追蹤 + 武士刀） =====================
+
 local enemyState = setmetatable({}, {__mode="k"})
 
 local function updateEnemyState(plr)
@@ -471,12 +546,14 @@ local function updateEnemyState(plr)
     local st = enemyState[plr]
     local now = tick()
     if not st then
-        st = {lastPos = root.Position, lastT = now, vel = Vector3.zero}
+        st = {lastPos = root.Position, lastT = now, vel = Vector3.zero, speed = 0}
         enemyState[plr] = st
     end
     local dt = now - st.lastT
     if dt > 0.02 and dt < 0.5 then
-        st.vel = (root.Position - st.lastPos) / dt
+        local dp = root.Position - st.lastPos
+        st.vel = dp / dt
+        st.speed = dp.Magnitude / dt
     end
     st.lastPos = root.Position
     st.lastT = now
@@ -545,6 +622,7 @@ local function pickTargetFromOrigin(origin)
                     p = p,
                     d = (root.Position - myRoot.Position).Magnitude,
                     katana = st.hasKatana or st.katanaActive or isKatanaActive(p),
+                    speed = st.speed or 0,
                 }
             end
         end
@@ -556,19 +634,24 @@ local function pickTargetFromOrigin(origin)
         local c = cands[i]
         local char = c.p.Character
         if char and alv(char) then
-            local pos, part, isHead = getBestRealAimPoint(char, origin)
-            if pos then
-                local score = c.d
-                if c.katana and c.d < 60 then score = score * 0.5 end
-                if isHead then score = score * 0.9 end
-                if not best or score < best.score then
-                    best = {
-                        p = c.p, pos = pos, part = part,
-                        isHead = isHead, d = c.d, katana = c.katana,
-                        score = score,
-                    }
+            -- 敵人高速移動（瞬移/bug）時跳過
+            if c.speed and c.speed > S.enemySpeedSkip then
+                -- skip this candidate
+            else
+                local pos, part, isHead = getBestRealAimPoint(char, origin)
+                if pos then
+                    local score = c.d
+                    if c.katana and c.d < 60 then score = score * 0.5 end
+                    if isHead then score = score * 0.9 end
+                    if not best or score < best.score then
+                        best = {
+                            p = c.p, pos = pos, part = part,
+                            isHead = isHead, d = c.d, katana = c.katana,
+                            score = score,
+                        }
+                    end
+                    if best and best.d < 30 and best.isHead then break end
                 end
-                if best and best.d < 30 and best.isHead then break end
             end
         end
     end
@@ -646,11 +729,17 @@ local function setAimTarget(t, pos, part, isHead, fireStopped, origin)
     X.allKatana = fireStopped
 end
 
+-- ===================== 每幀跟瞄（含牆檢測） =====================
+
 local function updateAim(dt)
     if AIM_DEAD or not RUNNING or not S.on then
         if X.co or X.lk then rel() cown(false) end
         return
     end
+
+    -- 每幀更新玩家狀態
+    updatePlayerState()
+
     local cam = Workspace.CurrentCamera
     local myChar = lp.Character
     if not myChar or not alv(myChar) then
@@ -662,6 +751,14 @@ local function updateAim(dt)
     local myRoot = rt()
     if not myRoot then
         clearAim()
+        rel() cown(false)
+        return
+    end
+
+    -- 玩家貼牆/進牆/撞牆 → 立即清空瞄準 + 停火
+    if isPlayerBlocked() then
+        clearAim()
+        X.allKatana = false
         rel() cown(false)
         return
     end
@@ -749,6 +846,17 @@ local lastEnemyStateUpdate = 0
 
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD then return end
+    -- 每幀更新玩家狀態（給牆檢測用）
+    updatePlayerState()
+    -- 快速停火：玩家貼牆/進牆 → 立刻清理
+    if RUNNING and S.on and isPlayerBlocked() then
+        clearAim()
+        X.allKatana = false
+        pcall(rel)
+        pcall(cown, false)
+        return
+    end
+
     local now = tick()
     if now - lastEnemyStateUpdate > 0.02 then
         lastEnemyStateUpdate = now
@@ -778,12 +886,21 @@ addConn(RunService.Heartbeat:Connect(function()
     end
 end))
 
+-- ===================== 射擊 =====================
+
 local rageLastFire = 0
 
 local function tryFire()
     if AIM_DEAD or not RUNNING or not S.on then return end
-    if tick() - rageLastFire < S.fireCooldown then return end
     if tick() < reloadPauseUntil then return end
+
+    -- 玩家貼牆/進牆 → 立即停火，不射
+    if isPlayerBlocked() then
+        clearAim()
+        return
+    end
+
+    if tick() - rageLastFire < S.fireCooldown then return end
 
     if not FighterController or not FighterController.LocalFighter then return end
     local lf = FighterController.LocalFighter
@@ -813,6 +930,12 @@ local function tryFire()
     local t = X.target
     local curPos, curPart, isHead = nil, nil, nil
     if t and t.Character and alv(t.Character) then
+        -- 敵人速度過快（瞬移）→ 跳過
+        local est = enemyState[t]
+        if est and est.speed and est.speed > S.enemySpeedSkip then
+            rageLastFire = tick() + 0.05
+            return
+        end
         curPos, curPart, isHead = getBestRealAimPoint(t.Character, primaryOrigin)
         if not curPos then
             curPos, curPart, isHead = getBestRealAimPoint(t.Character, headOrigin)
@@ -901,7 +1024,7 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
--- ===================== GUI（照 SkinWep 做法） =====================
+-- ===================== GUI =====================
 local gui = Instance.new("ScreenGui")
 gui.Name = "AimToggleBtn"
 gui.ResetOnSpawn = false
