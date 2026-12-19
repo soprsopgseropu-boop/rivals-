@@ -72,24 +72,26 @@ if EL then pcall(function() startEnum = EL:ToEnum("StartShooting") end) end
 
 local S = {
     range = 1000,
-    fireCooldown = 0.05,
+    fireCooldown = 0.002,
     ignoreTeam = true,
     katanaRange = 100,
     enterMeleeDist = 55,
     exitMeleeDist = 85,
     nearKatanaBlock = 50,
     enemySpeedSkip = 300,
-    camSmooth = 800,
-    rootSmooth = 800,
-    aimPosSmooth = 400,
-    pickInterval = 0.015,
-    headRescanInterval = 0.025,
+    camSmooth = 8000,
+    rootSmooth = 8000,
+    aimPosSmooth = 8000,
+    pickInterval = 0.003,
+    headRescanInterval = 0.003,
     wallClearance = 1.5,
     closeRangeSkipAllChecks = 2.0,
     meleeAimDelay = 0.1,
     forceMeleeCooldown = 0.2,
-    switchCooldown = 0.8,
+    switchCooldown = 0.15,
     leadTime = 0.08,
+    fovDotThreshold = 0.65,
+    edgeExtend = 0.35,
 }
 
 local conns = {}
@@ -146,10 +148,6 @@ local function getMultiOrigins()
     return multiOrigins
 end
 
-local function isSpawnPart(inst)
-    return false
-end
-
 local function strictRayVisible(origin, pos, targetChar)
     local dv = pos - origin
     local dist = dv.Magnitude
@@ -186,6 +184,16 @@ local function isVisibleAnyOrigin(pos, targetChar, origins)
     return best, bestDist
 end
 
+local function isInPlayerView(pos)
+    local cam = Workspace.CurrentCamera
+    if not cam then return false end
+    local camPos = cam.CFrame.Position
+    local dir = pos - camPos
+    if dir.Magnitude < 0.1 then return false end
+    local dot = cam.CFrame.LookVector:Dot(dir.Unit)
+    return dot > S.fovDotThreshold
+end
+
 local function clampToHeadBounds(pos, head)
     if not head then return pos end
     local hp = head.Position
@@ -205,6 +213,7 @@ local HEAD_KINDS = {
     "left","right","bottom",
     "topleft","topright","botleft","botright",
     "front","back",
+    "edge_front","edge_top","edge_side",
 }
 
 local function getHeadOffsetVec(head, kind)
@@ -223,6 +232,9 @@ local function getHeadOffsetVec(head, kind)
     if kind == "topright" then return Vector3.new(sz.X * 0.35, sz.Y * 0.3, 0) end
     if kind == "botleft" then return Vector3.new(-sz.X * 0.35, -sz.Y * 0.3, 0) end
     if kind == "botright" then return Vector3.new(sz.X * 0.35, -sz.Y * 0.3, 0) end
+    if kind == "edge_front" then return Vector3.new(0, 0, -sz.Z * 0.5) end
+    if kind == "edge_top" then return Vector3.new(0, sz.Y * 0.5, 0) end
+    if kind == "edge_side" then return Vector3.new(sz.X * 0.5, 0, 0) end
     return Vector3.zero
 end
 
@@ -293,6 +305,40 @@ local function getHeadOnlyAimPoint(char, origins)
         local origin = isVisibleAnyOrigin(pos, char, origins)
         if origin then return pos, head, kind, origin end
     end
+    return nil
+end
+
+local function getEdgeAimPoint(char, origins)
+    local myRoot = rt()
+    if not myRoot then return nil end
+    local origin = multiOrigins[1]
+    if not origin then return nil end
+
+    local head = char:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        local toMe = (myRoot.Position - head.Position)
+        if toMe.Magnitude > 0.1 then
+            local dir = toMe.Unit
+            local edge = head.Position + dir * (head.Size.Magnitude * S.edgeExtend)
+            edge = clampToHeadBounds(edge, head)
+            if strictRayVisible(origin, edge, char) then
+                return edge, head, true
+            end
+        end
+    end
+
+    local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+    if torso and torso:IsA("BasePart") then
+        local toMe = (myRoot.Position - torso.Position)
+        if toMe.Magnitude > 0.1 then
+            local dir = toMe.Unit
+            local edge = torso.Position + dir * (torso.Size.Magnitude * S.edgeExtend)
+            if strictRayVisible(origin, edge, char) then
+                return edge, torso, false
+            end
+        end
+    end
+
     return nil
 end
 
@@ -582,8 +628,6 @@ local switchTracker = {
     shieldTarget = nil,
     shieldWasActive = false,
     katanaWasActive = false,
-    playerManualOverride = false,
-    overrideTarget = nil,
     lastTarget = nil,
 }
 
@@ -591,24 +635,6 @@ local function clearSwitchState()
     switchTracker.shieldTarget = nil
     switchTracker.shieldWasActive = false
     switchTracker.katanaWasActive = false
-    switchTracker.playerManualOverride = false
-    switchTracker.overrideTarget = nil
-end
-
-local function detectPlayerManualSwitch()
-    if tick() < switchTracker.switchCooldown then return end
-    if not switchTracker.scriptSwitched then return end
-    local lf = FighterController and FighterController.LocalFighter
-    if not lf then return end
-    local cur = lf.EquippedItem
-    local curSlot = cur and cur.Data and cur.Data.ItemIndex
-    if curSlot ~= switchTracker.switchedSlot then
-        switchTracker.scriptSwitched = false
-        switchTracker.originalSlot = nil
-        switchTracker.switchedSlot = nil
-        switchTracker.playerManualOverride = true
-        switchTracker.overrideTarget = X.target
-    end
 end
 
 local function switchToItem(item)
@@ -633,13 +659,19 @@ end
 local function restoreOriginalWeapon()
     if not switchTracker.scriptSwitched then return end
     local lf = FighterController and FighterController.LocalFighter
-    if lf and switchTracker.originalSlot then
-        pcall(lf.EquipItem, lf, switchTracker.originalSlot)
-        switchTracker.switchCooldown = tick() + S.switchCooldown
-    end
+    if not lf then return end
+    local origSlot = switchTracker.originalSlot
     switchTracker.scriptSwitched = false
     switchTracker.originalSlot = nil
     switchTracker.switchedSlot = nil
+    if origSlot then
+        local cur = lf.EquippedItem
+        local curSlot = cur and cur.Data and cur.Data.ItemIndex
+        if curSlot ~= origSlot then
+            pcall(lf.EquipItem, lf, origSlot)
+            switchTracker.switchCooldown = tick() + S.switchCooldown
+        end
+    end
 end
 
 local function tid(p)
@@ -767,8 +799,10 @@ local function pickTarget(origins)
 
     if #notExposedNoKatana > 0 then
         local c = notExposedNoKatana[1]
-        local pos, part, isHead, kind, origin = getBestRealAimPoint(c.p.Character, origins)
-        if pos then return c.p, pos, part, isHead, kind, origin end
+        local edge, part, isHead = getEdgeAimPoint(c.p.Character, origins)
+        if edge then return c.p, edge, part, isHead, "edge", origins[1] end
+        local pos, part2, isHead2, kind2, origin2 = getBestRealAimPoint(c.p.Character, origins)
+        if pos then return c.p, pos, part2, isHead2, kind2, origin2 end
     end
 
     return nil
@@ -963,8 +997,6 @@ addConn(RunService.Heartbeat:Connect(function()
     if not lf then return end
     local cur = lf.EquippedItem
 
-    detectPlayerManualSwitch()
-
     if not ENABLED then
         if switchTracker.scriptSwitched then restoreOriginalWeapon() end
         clearSwitchState()
@@ -1012,24 +1044,21 @@ addConn(RunService.Heartbeat:Connect(function()
         switchTracker.shieldWasActive = false
         switchTracker.shieldTarget = nil
     elseif hasShield then
-        if switchTracker.playerManualOverride and switchTracker.overrideTarget == t then
-        else
-            local isNewShield = (switchTracker.shieldTarget ~= t) or (not switchTracker.shieldWasActive)
-            if isNewShield then
-                local sprayItem = findSprayItem()
-                local meleeItem = findMeleeItem()
-                if sprayItem then
-                    if not isSprayWeapon(cur) then
-                        switchToItem(sprayItem)
-                    end
-                elseif meleeItem then
-                    if not isMeleeWeapon(cur) then
-                        switchToItem(meleeItem)
-                    end
+        local isNewShield = (switchTracker.shieldTarget ~= t) or (not switchTracker.shieldWasActive)
+        if isNewShield then
+            local sprayItem = findSprayItem()
+            local meleeItem = findMeleeItem()
+            if sprayItem then
+                if not isSprayWeapon(cur) then
+                    switchToItem(sprayItem)
                 end
-                switchTracker.shieldTarget = t
-                switchTracker.shieldWasActive = true
+            elseif meleeItem then
+                if not isMeleeWeapon(cur) then
+                    switchToItem(meleeItem)
+                end
             end
+            switchTracker.shieldTarget = t
+            switchTracker.shieldWasActive = true
         end
         switchTracker.katanaWasActive = false
     end
@@ -1139,7 +1168,26 @@ local function tryFire()
         curPos = predictedPos
     else
         if not (strictRayVisible(fireOrigin, curPos, t.Character) and hasWallClearance(fireOrigin, curPos, t.Character)) then
-            rageLastFire = tick() + 0.01
+            local edge, epart, eisHead = getEdgeAimPoint(t.Character, origins)
+            if edge and strictRayVisible(fireOrigin, edge, t.Character) and hasWallClearance(fireOrigin, edge, t.Character) then
+                curPos = edge
+                curPart = epart
+                isHead = eisHead
+            else
+                rageLastFire = tick() + 0.01
+                return
+            end
+        end
+    end
+
+    if not isInPlayerView(curPos) then
+        local edge, epart, eisHead = getEdgeAimPoint(t.Character, origins)
+        if edge and isInPlayerView(edge) then
+            curPos = edge
+            curPart = epart
+            isHead = eisHead
+        else
+            X.aimPos = curPos
             return
         end
     end
@@ -1163,6 +1211,8 @@ end
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD or not ENABLED then return end
     if not ACTIVE then return end
+    tryFire()
+    tryFire()
     tryFire()
 end))
 
