@@ -86,6 +86,8 @@ local S = {
     headRescanInterval = 0.025,
     wallClearance = 1.5,
     closeRangeSkipAllChecks = 2.0,
+    meleeAimDelay = 0.5,
+    forceMeleeCooldown = 0.2,
 }
 
 local conns = {}
@@ -449,6 +451,12 @@ local X = {
     lastPick = 0, lastHeadScan = 0,
 }
 
+local weaponTrack = {
+    lastClass = nil,
+    meleeStartTime = 0,
+    lastForceRestore = 0,
+}
+
 local function tid(p)
     local c = X.tc[p]
     local n = os.clock()
@@ -733,20 +741,34 @@ local function updateActiveState()
         ACTIVE = false
         return
     end
-    if isMeleeEquipped() then
-        ACTIVE = true
-        return
+
+    local lf = FighterController and FighterController.LocalFighter
+    local cur = lf and lf.EquippedItem
+    local curClass = cur and ((cur.Info and cur.Info.Class) or cur.Class)
+    local now = tick()
+
+    if curClass ~= weaponTrack.lastClass then
+        if curClass == "Melee" and weaponTrack.lastClass ~= "Melee" then
+            weaponTrack.meleeStartTime = now
+        end
+        weaponTrack.lastClass = curClass
     end
-    if katanaWatch.switched then
-        ACTIVE = false
-        return
-    end
+
     local nearest = nearestKatanaDistance()
-    if nearest <= S.enterMeleeDist then
-        ACTIVE = false
-        return
+
+    if curClass == "Melee" then
+        if now - weaponTrack.meleeStartTime >= S.meleeAimDelay then
+            ACTIVE = true
+        else
+            ACTIVE = false
+        end
+    else
+        if nearest <= S.enterMeleeDist then
+            ACTIVE = false
+        else
+            ACTIVE = true
+        end
     end
-    ACTIVE = true
 end
 
 local lastEnemyStateUpdate = 0
@@ -773,10 +795,17 @@ addConn(RunService.Heartbeat:Connect(function()
 
     local shouldSwitch = shouldSwitchToMelee()
     if shouldSwitch then
-        if curClass ~= "Melee" and not katanaWatch.switched then
-            if ensureMeleeWeapon() then
-                katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
-                katanaWatch.switched = true
+        if curClass ~= "Melee" then
+            if not katanaWatch.switched then
+                if ensureMeleeWeapon() then
+                    katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
+                    katanaWatch.switched = true
+                end
+            else
+                if now - weaponTrack.lastForceRestore > S.forceMeleeCooldown then
+                    weaponTrack.lastForceRestore = now
+                    ensureMeleeWeapon()
+                end
             end
         end
     else
@@ -793,7 +822,6 @@ local function tryFire()
     if AIM_DEAD or not ENABLED then return end
     if not ACTIVE then return end
     if tick() < reloadPauseUntil then return end
-    if katanaWatch.switched then return end
     if tick() - rageLastFire < S.fireCooldown then return end
     if not FighterController or not FighterController.LocalFighter then return end
     local lf = FighterController.LocalFighter
