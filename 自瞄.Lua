@@ -32,8 +32,8 @@ holder.Parent = gui
 local box = Instance.new("TextButton")
 box.Size = UDim2.fromOffset(14, 14)
 box.Position = UDim2.new(0, 2, 0.5, -7)
-box.BackgroundColor3 = W
-box.Text = "✓"
+box.BackgroundColor3 = ELc
+box.Text = ""
 box.TextColor3 = BK
 box.TextSize = 10
 box.Font = Enum.Font.GothamBold
@@ -43,8 +43,9 @@ box.Parent = holder
 Instance.new("UICorner", box).CornerRadius = UDim.new(0, 3)
 
 local boxStroke = Instance.new("UIStroke")
-boxStroke.Color = W
+boxStroke.Color = Color3.fromRGB(150, 150, 150)
 boxStroke.Thickness = 1
+boxStroke.Transparency = 0.5
 boxStroke.Parent = box
 
 local label = Instance.new("TextLabel")
@@ -75,7 +76,6 @@ local S = {
     katanaRange = 100,
     enterMeleeDist = 55,
     exitMeleeDist = 85,
-    switchCooldown = 0.0,
     nearKatanaBlock = 50,
     enemySpeedSkip = 150,
     camSmooth = 80,
@@ -258,6 +258,19 @@ local function headVisibleAny(char, origin)
     return false
 end
 
+local function getHeadOnlyAimPoint(char, origin)
+    local head = char:FindFirstChild("Head")
+    if not head or not head:IsA("BasePart") then return nil end
+    for _, kind in ipairs(HEAD_KINDS) do
+        local rawPos = head.Position + getHeadOffsetVec(head, kind)
+        local pos = clampToHeadBounds(rawPos, head)
+        if strictRayVisible(origin, pos, char) and hasWallClearance(origin, pos, char) then
+            return pos, head, kind
+        end
+    end
+    return nil
+end
+
 local katanaUntil = setmetatable({}, {__mode="k"})
 local function markKatana(plr, dur)
     if not plr then return end
@@ -362,7 +375,6 @@ end)
 task.spawn(function()
     while task.wait(0.02) do
         if AIM_DEAD then return end
-        if not RUNNING then continue end
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= lp and enemyHasKatana(p) then markKatana(p, 1.5) end
         end
@@ -495,10 +507,7 @@ end
 
 local function isExposed(char, origin)
     if not char or not origin then return false end
-    local head = char:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then
-        if headVisibleAny(char, origin) then return true end
-    end
+    if headVisibleAny(char, origin) then return true end
     local bp = evaluateBodyPoints(char, origin)
     return bp ~= nil
 end
@@ -509,9 +518,7 @@ local function pickTarget(origin)
     if not myRoot or not origin then return nil end
 
     local exposedNoKatana = {}
-    local exposedKatana = {}
     local notExposedNoKatana = {}
-    local notExposedKatana = {}
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= lp and ok(p, m) then
@@ -520,18 +527,16 @@ local function pickTarget(origin)
             if root then
                 local st = enemyState[p] or {}
                 if not (st.speed and st.speed > S.enemySpeedSkip) then
-                    local d = (root.Position - myRoot.Position).Magnitude
-                    local exposed = isExposed(char, origin)
                     local hasKatana = enemyHasKatana(p)
-                    local entry = {p = p, d = d, exposed = exposed, katana = hasKatana}
-                    if exposed and not hasKatana then
-                        exposedNoKatana[#exposedNoKatana + 1] = entry
-                    elseif exposed and hasKatana then
-                        exposedKatana[#exposedKatana + 1] = entry
-                    elseif not exposed and not hasKatana then
-                        notExposedNoKatana[#notExposedNoKatana + 1] = entry
-                    else
-                        notExposedKatana[#notExposedKatana + 1] = entry
+                    if not hasKatana then
+                        local d = (root.Position - myRoot.Position).Magnitude
+                        local exposed = isExposed(char, origin)
+                        local entry = {p = p, d = d}
+                        if exposed then
+                            exposedNoKatana[#exposedNoKatana + 1] = entry
+                        else
+                            notExposedNoKatana[#notExposedNoKatana + 1] = entry
+                        end
                     end
                 end
             end
@@ -553,19 +558,6 @@ local function pickTarget(origin)
         if pos then return c.p, pos, part, isHead, kind end
     end
 
-    return nil
-end
-
-local function getHeadOnlyAimPoint(char, origin)
-    local head = char:FindFirstChild("Head")
-    if not head or not head:IsA("BasePart") then return nil end
-    for _, kind in ipairs(HEAD_KINDS) do
-        local rawPos = head.Position + getHeadOffsetVec(head, kind)
-        local pos = clampToHeadBounds(rawPos, head)
-        if strictRayVisible(origin, pos, char) and hasWallClearance(origin, pos, char) then
-            return pos, head, kind
-        end
-    end
     return nil
 end
 
@@ -647,10 +639,14 @@ local function updateAim(dt)
 
     local pos, part, isHead, kind = nil, nil, nil, nil
     if t then
-        pos, part, isHead, kind = getBestRealAimPoint(t.Character, origin)
-        if not pos then
-            local hp, hpart, hkind = getHeadOnlyAimPoint(t.Character, origin)
-            if hp then pos, part, isHead, kind = hp, hpart, true, hkind end
+        if enemyHasKatana(t) then
+            t = nil
+        else
+            pos, part, isHead, kind = getBestRealAimPoint(t.Character, origin)
+            if not pos then
+                local hp, hpart, hkind = getHeadOnlyAimPoint(t.Character, origin)
+                if hp then pos, part, isHead, kind = hp, hpart, true, hkind end
+            end
         end
     end
 
@@ -787,10 +783,12 @@ local function tryFire()
     if t and t.Character and alv(t.Character) then
         local est = enemyState[t]
         if est and est.speed and est.speed > S.enemySpeedSkip then rageLastFire = tick() + 0.05 return end
-        curPos, curPart, isHead = getBestRealAimPoint(t.Character, origin)
-        if not curPos then
-            local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
-            if hp then curPos, curPart, isHead = hp, hpart, true end
+        if enemyHasKatana(t) then t = nil else
+            curPos, curPart, isHead = getBestRealAimPoint(t.Character, origin)
+            if not curPos then
+                local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
+                if hp then curPos, curPart, isHead = hp, hpart, true end
+            end
         end
     end
 
@@ -822,7 +820,7 @@ local function tryFire()
         return
     end
     if not hasWallClearance(origin, curPos, t.Character) then
-        local hp, hpart, hkind = getHeadOnlyAimPoint(t.Character, origin)
+        local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
         if hp then
             curPos = hp
             curPart = hpart
@@ -866,9 +864,26 @@ addConn(lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end))
 
+local function refreshBox()
+    if RUNNING then
+        box.BackgroundColor3 = W
+        box.Text = "✓"
+        box.TextColor3 = BK
+        boxStroke.Color = W
+        boxStroke.Transparency = 0
+    else
+        box.BackgroundColor3 = ELc
+        box.Text = ""
+        boxStroke.Color = Color3.fromRGB(150, 150, 150)
+        boxStroke.Transparency = 0.5
+    end
+end
+refreshBox()
+
 local function startAim()
     if AIM_DEAD then return false end
     RUNNING = true
+    refreshBox()
     return true
 end
 
@@ -878,6 +893,7 @@ local function stopAim()
     pcall(rel); pcall(cown, false)
     restoreMeleeWeapon()
     reloadPauseUntil = 0
+    refreshBox()
 end
 
 box.MouseButton1Click:Connect(function()
