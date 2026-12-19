@@ -60,7 +60,8 @@ label.TextXAlignment = Enum.TextXAlignment.Left
 label.Parent = holder
 
 local AIM_DEAD = false
-local RUNNING = false
+local ENABLED = false
+local ACTIVE = false
 
 local Util, EL, FighterController
 pcall(function() Util = require(ReplicatedStorage.Modules:WaitForChild("Utility")) end)
@@ -234,14 +235,10 @@ local function getBestRealAimPoint(char, origin)
     local head = char:FindFirstChild("Head") or char:FindFirstChild("head")
     if head and head:IsA("BasePart") then
         local pos, part, kind = evaluateHeadPoints(char, head, origin)
-        if pos then
-            return pos, part, true, kind
-        end
+        if pos then return pos, part, true, kind end
     end
     local bp, bpart, bname = evaluateBodyPoints(char, origin)
-    if bp then
-        return bp, bpart, false, bname
-    end
+    if bp then return bp, bpart, false, bname end
     return nil
 end
 
@@ -319,6 +316,18 @@ local function enemyHasKatana(plr)
         end
     end
     return isKatanaActive(plr)
+end
+
+local function isMeleeWeapon(item)
+    if not item then return false end
+    local cls = (item.Info and item.Info.Class) or item.Class
+    return cls == "Melee"
+end
+
+local function isMeleeEquipped()
+    local lf = FighterController and FighterController.LocalFighter
+    if not lf then return false end
+    return isMeleeWeapon(lf.EquippedItem)
 end
 
 local function nearestKatanaDistance(excludePlr)
@@ -622,7 +631,7 @@ local function clearAim()
 end
 
 local function updateAim(dt)
-    if AIM_DEAD or not RUNNING then
+    if AIM_DEAD or not ENABLED then
         if X.co or X.lk then rel() cown(false) end
         return
     end
@@ -631,6 +640,12 @@ local function updateAim(dt)
     if not myChar or not alv(myChar) then clearAim() rel() cown(false) return end
     local myRoot = rt()
     if not myRoot then clearAim() rel() cown(false) return end
+
+    if not ACTIVE then
+        clearAim()
+        rel() cown(false)
+        return
+    end
 
     local origin = myRoot.Position + Vector3.new(0, 1.0, 0)
     local now = tick()
@@ -686,8 +701,7 @@ local function ensureMeleeWeapon()
     local items = lf.Items
     if type(items) ~= "table" then return false end
     for _, item in ipairs(items) do
-        local cls = (item.Info and item.Info.Class) or item.Class
-        if cls == "Melee" then
+        if isMeleeWeapon(item) then
             local slot = item.Data and item.Data.ItemIndex
             if slot and slot >= 1 then
                 local okk = pcall(lf.EquipItem, lf, slot)
@@ -714,6 +728,27 @@ local function restoreMeleeWeapon()
     katanaWatch.originalSlot = nil
 end
 
+local function updateActiveState()
+    if not ENABLED then
+        ACTIVE = false
+        return
+    end
+    if isMeleeEquipped() then
+        ACTIVE = true
+        return
+    end
+    if katanaWatch.switched then
+        ACTIVE = false
+        return
+    end
+    local nearest = nearestKatanaDistance()
+    if nearest <= S.enterMeleeDist then
+        ACTIVE = false
+        return
+    end
+    ACTIVE = true
+end
+
 local lastEnemyStateUpdate = 0
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD then return end
@@ -730,8 +765,9 @@ addConn(RunService.Heartbeat:Connect(function()
     local cur = lf.EquippedItem
     local curClass = cur and ((cur.Info and cur.Info.Class) or cur.Class)
 
-    if not RUNNING then
+    if not ENABLED then
         if katanaWatch.switched then restoreMeleeWeapon() end
+        updateActiveState()
         return
     end
 
@@ -748,11 +784,14 @@ addConn(RunService.Heartbeat:Connect(function()
             restoreMeleeWeapon()
         end
     end
+
+    updateActiveState()
 end))
 
 local rageLastFire = 0
 local function tryFire()
-    if AIM_DEAD or not RUNNING then return end
+    if AIM_DEAD or not ENABLED then return end
+    if not ACTIVE then return end
     if tick() < reloadPauseUntil then return end
     if katanaWatch.switched then return end
     if tick() - rageLastFire < S.fireCooldown then return end
@@ -848,7 +887,8 @@ local function tryFire()
 end
 
 addConn(RunService.Heartbeat:Connect(function()
-    if AIM_DEAD or not RUNNING then return end
+    if AIM_DEAD or not ENABLED then return end
+    if not ACTIVE then return end
     tryFire()
     tryFire()
 end))
@@ -865,7 +905,7 @@ addConn(lp.CharacterAdded:Connect(function()
 end))
 
 local function refreshBox()
-    if RUNNING then
+    if ENABLED then
         box.BackgroundColor3 = W
         box.Text = "✓"
         box.TextColor3 = BK
@@ -882,13 +922,14 @@ refreshBox()
 
 local function startAim()
     if AIM_DEAD then return false end
-    RUNNING = true
+    ENABLED = true
     refreshBox()
     return true
 end
 
 local function stopAim()
-    RUNNING = false
+    ENABLED = false
+    ACTIVE = false
     clearAim()
     pcall(rel); pcall(cown, false)
     restoreMeleeWeapon()
@@ -897,7 +938,7 @@ local function stopAim()
 end
 
 box.MouseButton1Click:Connect(function()
-    if RUNNING then stopAim() else startAim() end
+    if ENABLED then stopAim() else startAim() end
 end)
 
 local dragging, moved = false, false
