@@ -284,6 +284,11 @@ local function isKatanaActive(plr)
     return true
 end
 local function looksLikeKatana(obj) return obj and obj.Name:lower():find("katana", 1, true) ~= nil end
+local function looksLikeShield(obj)
+    if not obj then return false end
+    local n = obj.Name:lower()
+    return n:find("riot", 1, true) ~= nil or n:find("shield", 1, true) ~= nil
+end
 
 local function enemyHasKatana(plr)
     if not plr then return false end
@@ -320,16 +325,82 @@ local function enemyHasKatana(plr)
     return isKatanaActive(plr)
 end
 
+local function enemyHasShield(plr)
+    if not plr then return false end
+    if FighterController then
+        local objs = FighterController.Objects
+        if type(objs) == "table" then
+            for _, fighter in pairs(objs) do
+                if fighter and fighter.Player == plr then
+                    local eq = fighter.EquippedItem
+                    if eq then
+                        local cls = (eq.Info and eq.Info.Class) or eq.Class
+                        local name = ((eq.Info and eq.Info.Name) or eq.Name or ""):lower()
+                        if cls == "Melee" and (name:find("riot", 1, true) or name:find("shield", 1, true)) then return true end
+                        return false
+                    end
+                    break
+                end
+            end
+        end
+    end
+    local char = plr.Character
+    if char then
+        for _, d in ipairs(char:GetChildren()) do
+            if d:IsA("Tool") or d:IsA("Model") or d:IsA("BasePart") then
+                if looksLikeShield(d) then return true end
+                if d:IsA("Tool") or d:IsA("Model") then
+                    for _, sub in ipairs(d:GetChildren()) do
+                        if (sub:IsA("BasePart") or sub:IsA("Model")) and looksLikeShield(sub) then return true end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function isMeleeWeapon(item)
     if not item then return false end
     local cls = (item.Info and item.Info.Class) or item.Class
     return cls == "Melee"
 end
 
+local function isSprayWeapon(item)
+    if not item then return false end
+    local name = ((item.Info and item.Info.Name) or item.Name or ""):lower()
+    local cls = (item.Info and item.Info.Class) or item.Class
+    if name:find("spray", 1, true) then return true end
+    if cls and cls:lower():find("spray", 1, true) then return true end
+    return false
+end
+
 local function isMeleeEquipped()
     local lf = FighterController and FighterController.LocalFighter
     if not lf then return false end
     return isMeleeWeapon(lf.EquippedItem)
+end
+
+local function findSprayItem()
+    local lf = FighterController and FighterController.LocalFighter
+    if not lf then return nil end
+    local items = lf.Items
+    if type(items) ~= "table" then return nil end
+    for _, item in ipairs(items) do
+        if isSprayWeapon(item) then return item end
+    end
+    return nil
+end
+
+local function findMeleeItem()
+    local lf = FighterController and FighterController.LocalFighter
+    if not lf then return nil end
+    local items = lf.Items
+    if type(items) ~= "table" then return nil end
+    for _, item in ipairs(items) do
+        if isMeleeWeapon(item) then return item end
+    end
+    return nil
 end
 
 local function nearestKatanaDistance(excludePlr)
@@ -455,6 +526,8 @@ local weaponTrack = {
     lastClass = nil,
     meleeStartTime = 0,
     lastForceRestore = 0,
+    lastSpraySwitch = 0,
+    lastShieldSwitch = 0,
 }
 
 local function tid(p)
@@ -508,7 +581,10 @@ local function updateEnemyState(plr)
     if not myRoot then return end
     local st = enemyState[plr]
     local now = tick()
-    if not st then st = {lastPos = root.Position, lastT = now, vel = Vector3.zero, speed = 0} enemyState[plr] = st end
+    if not st then
+        st = {lastPos = root.Position, lastT = now, vel = Vector3.zero, speed = 0, firstSeen = now}
+        enemyState[plr] = st
+    end
     local dt = now - st.lastT
     if dt > 0.02 and dt < 0.5 then
         local dp = root.Position - st.lastPos
@@ -520,6 +596,7 @@ local function updateEnemyState(plr)
     st.dist = (root.Position - myRoot.Position).Magnitude
     st.hasKatana = enemyHasKatana(plr)
     st.katanaActive = isKatanaActive(plr)
+    st.hasShield = enemyHasShield(plr)
 end
 
 local function isExposed(char, origin)
@@ -548,7 +625,7 @@ local function pickTarget(origin)
                     if not hasKatana then
                         local d = (root.Position - myRoot.Position).Magnitude
                         local exposed = isExposed(char, origin)
-                        local entry = {p = p, d = d}
+                        local entry = {p = p, d = d, firstSeen = st.firstSeen or 0}
                         if exposed then
                             exposedNoKatana[#exposedNoKatana + 1] = entry
                         else
@@ -560,8 +637,15 @@ local function pickTarget(origin)
         end
     end
 
-    table.sort(exposedNoKatana, function(a, b) return a.d < b.d end)
-    table.sort(notExposedNoKatana, function(a, b) return a.d < b.d end)
+    local function sortFixed(a, b)
+        if math.abs(a.firstSeen - b.firstSeen) > 0.3 then
+            return a.firstSeen < b.firstSeen
+        end
+        return a.d < b.d
+    end
+
+    table.sort(exposedNoKatana, sortFixed)
+    table.sort(notExposedNoKatana, sortFixed)
 
     if #exposedNoKatana > 0 then
         local c = exposedNoKatana[1]
@@ -638,6 +722,13 @@ local function clearAim()
     resetAimSmooth()
 end
 
+local function isTargetShielded(t)
+    if not t then return false end
+    local st = enemyState[t]
+    if st and st.hasShield then return true end
+    return enemyHasShield(t)
+end
+
 local function updateAim(dt)
     if AIM_DEAD or not ENABLED then
         if X.co or X.lk then rel() cown(false) end
@@ -660,23 +751,39 @@ local function updateAim(dt)
     local t = X.target
     if t and (not t.Character or not alv(t.Character)) then t = nil end
 
+    if t and not ok(t, tid(lp)) then t = nil end
+
     local pos, part, isHead, kind = nil, nil, nil, nil
     if t then
         if enemyHasKatana(t) then
             t = nil
         else
-            pos, part, isHead, kind = getBestRealAimPoint(t.Character, origin)
-            if not pos then
+            local shielded = isTargetShielded(t)
+            if shielded then
                 local hp, hpart, hkind = getHeadOnlyAimPoint(t.Character, origin)
-                if hp then pos, part, isHead, kind = hp, hpart, true, hkind end
+                if hp then
+                    pos, part, isHead, kind = hp, hpart, true, hkind
+                else
+                    local bp, bpart, bname = evaluateBodyPoints(t.Character, origin)
+                    if bp then pos, part, isHead, kind = bp, bpart, false, bname end
+                end
+            else
+                pos, part, isHead, kind = getBestRealAimPoint(t.Character, origin)
+                if not pos then
+                    local hp, hpart, hkind = getHeadOnlyAimPoint(t.Character, origin)
+                    if hp then pos, part, isHead, kind = hp, hpart, true, hkind end
+                end
             end
         end
     end
 
-    if not pos and now - X.lastPick > S.pickInterval then
-        X.lastPick = now
-        local nt, npos, npart, nhead, nkind = pickTarget(origin)
-        if nt and npos then t, pos, part, isHead, kind = nt, npos, npart, nhead, nkind end
+    if not pos then
+        t = nil
+        if now - X.lastPick > S.pickInterval then
+            X.lastPick = now
+            local nt, npos, npart, nhead, nkind = pickTarget(origin)
+            if nt and npos then t, pos, part, isHead, kind = nt, npos, npart, nhead, nkind end
+        end
     end
 
     if t and now - X.lastHeadScan > S.headRescanInterval then
@@ -720,6 +827,18 @@ local function ensureMeleeWeapon()
     return false
 end
 
+local function ensureSprayWeapon()
+    local lf = FighterController and FighterController.LocalFighter
+    if not lf then return false end
+    local item = findSprayItem()
+    if not item then return false end
+    local slot = item.Data and item.Data.ItemIndex
+    if slot and slot >= 1 then
+        return pcall(lf.EquipItem, lf, slot)
+    end
+    return false
+end
+
 local function shouldSwitchToMelee()
     if katanaWatch.switched then
         return nearestKatanaDistance() <= S.exitMeleeDist
@@ -734,6 +853,12 @@ local function restoreMeleeWeapon()
     if lf and katanaWatch.originalSlot then pcall(lf.EquipItem, lf, katanaWatch.originalSlot) end
     katanaWatch.switched = false
     katanaWatch.originalSlot = nil
+end
+
+local function getCurrentTargetShielded()
+    local t = X.target
+    if not t then return false end
+    return isTargetShielded(t)
 end
 
 local function updateActiveState()
@@ -793,24 +918,42 @@ addConn(RunService.Heartbeat:Connect(function()
         return
     end
 
-    local shouldSwitch = shouldSwitchToMelee()
-    if shouldSwitch then
-        if curClass ~= "Melee" then
-            if not katanaWatch.switched then
-                if ensureMeleeWeapon() then
-                    katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
-                    katanaWatch.switched = true
-                end
-            else
-                if now - weaponTrack.lastForceRestore > S.forceMeleeCooldown then
-                    weaponTrack.lastForceRestore = now
+    local targetShielded = getCurrentTargetShielded()
+
+    if targetShielded then
+        if findSprayItem() then
+            if not isSprayWeapon(cur) then
+                ensureSprayWeapon()
+                weaponTrack.lastSpraySwitch = now
+            end
+        else
+            if curClass ~= "Melee" then
+                if now - weaponTrack.lastShieldSwitch > S.forceMeleeCooldown then
+                    weaponTrack.lastShieldSwitch = now
                     ensureMeleeWeapon()
                 end
             end
         end
     else
-        if katanaWatch.switched then
-            restoreMeleeWeapon()
+        local shouldSwitch = shouldSwitchToMelee()
+        if shouldSwitch then
+            if curClass ~= "Melee" then
+                if not katanaWatch.switched then
+                    if ensureMeleeWeapon() then
+                        katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
+                        katanaWatch.switched = true
+                    end
+                else
+                    if now - weaponTrack.lastForceRestore > S.forceMeleeCooldown then
+                        weaponTrack.lastForceRestore = now
+                        ensureMeleeWeapon()
+                    end
+                end
+            end
+        else
+            if katanaWatch.switched then
+                restoreMeleeWeapon()
+            end
         end
     end
 
@@ -851,30 +994,58 @@ local function tryFire()
         local est = enemyState[t]
         if est and est.speed and est.speed > S.enemySpeedSkip then rageLastFire = tick() + 0.05 return end
         if enemyHasKatana(t) then t = nil else
-            curPos, curPart, isHead = getBestRealAimPoint(t.Character, origin)
-            if not curPos then
+            local shielded = isTargetShielded(t)
+            if shielded then
                 local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
                 if hp then curPos, curPart, isHead = hp, hpart, true end
+            else
+                curPos, curPart, isHead = getBestRealAimPoint(t.Character, origin)
+                if not curPos then
+                    local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
+                    if hp then curPos, curPart, isHead = hp, hpart, true end
+                end
             end
         end
     end
 
     if not curPos then
         local nt, npos, npart, nhead = pickTarget(origin)
-        if nt and npos then t, curPos, curPart, isHead = nt, npos, npart, nhead else return end
+        if nt and npos then
+            t, curPos, curPart, isHead = nt, npos, npart, nhead
+        else
+            return
+        end
     end
 
     if not t or not curPos or not t.Character then return end
 
-    if myClass == "Gun" then
-        if enemyHasKatana(t) then
-            markKatana(t, 1.5)
-            rageLastFire = tick() + 0.15
+    local targetShielded = isTargetShielded(t)
+    local isSpray = isSprayWeapon(item)
+
+    if targetShielded then
+        if not isSpray then
+            rageLastFire = tick() + 0.1
             return
         end
-        if nearestKatanaDistance(t) < S.nearKatanaBlock then
-            rageLastFire = tick() + 0.12
+        local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
+        if not hp then
+            rageLastFire = tick() + 0.02
             return
+        end
+        curPos = hp
+        curPart = hpart
+        isHead = true
+    else
+        if myClass == "Gun" then
+            if enemyHasKatana(t) then
+                markKatana(t, 1.5)
+                rageLastFire = tick() + 0.15
+                return
+            end
+            if nearestKatanaDistance(t) < S.nearKatanaBlock then
+                rageLastFire = tick() + 0.12
+                return
+            end
         end
     end
 
