@@ -839,14 +839,6 @@ local function ensureSprayWeapon()
     return false
 end
 
-local function shouldSwitchToMelee()
-    if katanaWatch.switched then
-        return nearestKatanaDistance() <= S.exitMeleeDist
-    else
-        return nearestKatanaDistance() <= S.enterMeleeDist
-    end
-end
-
 local function restoreMeleeWeapon()
     if not katanaWatch.switched then return end
     local lf = FighterController and FighterController.LocalFighter
@@ -879,8 +871,6 @@ local function updateActiveState()
         weaponTrack.lastClass = curClass
     end
 
-    local nearest = nearestKatanaDistance()
-
     if curClass == "Melee" then
         if now - weaponTrack.meleeStartTime >= S.meleeAimDelay then
             ACTIVE = true
@@ -888,11 +878,7 @@ local function updateActiveState()
             ACTIVE = false
         end
     else
-        if nearest <= S.enterMeleeDist then
-            ACTIVE = false
-        else
-            ACTIVE = true
-        end
+        ACTIVE = true
     end
 end
 
@@ -935,25 +921,8 @@ addConn(RunService.Heartbeat:Connect(function()
             end
         end
     else
-        local shouldSwitch = shouldSwitchToMelee()
-        if shouldSwitch then
-            if curClass ~= "Melee" then
-                if not katanaWatch.switched then
-                    if ensureMeleeWeapon() then
-                        katanaWatch.originalSlot = cur and cur.Data and cur.Data.ItemIndex
-                        katanaWatch.switched = true
-                    end
-                else
-                    if now - weaponTrack.lastForceRestore > S.forceMeleeCooldown then
-                        weaponTrack.lastForceRestore = now
-                        ensureMeleeWeapon()
-                    end
-                end
-            end
-        else
-            if katanaWatch.switched then
-                restoreMeleeWeapon()
-            end
+        if katanaWatch.switched then
+            restoreMeleeWeapon()
         end
     end
 
