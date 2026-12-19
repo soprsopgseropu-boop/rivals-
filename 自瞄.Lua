@@ -88,7 +88,8 @@ local S = {
     closeRangeSkipAllChecks = 2.0,
     meleeAimDelay = 0.5,
     forceMeleeCooldown = 0.2,
-    switchCooldown = 0.5,
+    switchCooldown = 0.8,
+    leadTime = 0.06,
 }
 
 local conns = {}
@@ -135,6 +136,17 @@ local function alv(c)
     return h.Health > .001 and h:GetState() ~= Enum.HumanoidStateType.Dead and c:IsDescendantOf(Workspace)
 end
 
+local function isSpawnPart(inst)
+    if not inst then return false end
+    if inst:IsA("SpawnLocation") then return true end
+    local p = inst.Parent
+    while p do
+        if p:IsA("SpawnLocation") then return true end
+        p = p.Parent
+    end
+    return false
+end
+
 local function strictRayVisible(origin, pos, targetChar)
     local dv = pos - origin
     local dist = dv.Magnitude
@@ -142,6 +154,7 @@ local function strictRayVisible(origin, pos, targetChar)
     local res = Workspace:Raycast(origin, dv, rq)
     if not res then return false end
     local inst = res.Instance
+    if isSpawnPart(inst) then return true end
     return inst == targetChar or inst:IsDescendantOf(targetChar)
 end
 
@@ -152,6 +165,7 @@ local function hasWallClearance(origin, pos, targetChar)
     rebuildWallFilter()
     local res = Workspace:Raycast(origin, dv, wallParams)
     if not res then return true end
+    if isSpawnPart(res.Instance) then return true end
     if res.Distance < dist - S.wallClearance then return false end
     return true
 end
@@ -816,6 +830,13 @@ local function isTargetShielded(t)
     return enemyHasShield(t)
 end
 
+local function getLeadPosition(t, basePos)
+    if not t then return basePos end
+    local st = enemyState[t]
+    if not st or not st.vel then return basePos end
+    return basePos + st.vel * S.leadTime
+end
+
 local function updateAim(dt)
     if AIM_DEAD or not ENABLED then
         if X.co or X.lk then rel() cown(false) end
@@ -833,11 +854,10 @@ local function updateAim(dt)
         return
     end
 
-    local origin = myRoot.Position + Vector3.new(0, 1.0, 0)
+    local origin = Workspace.CurrentCamera.CFrame.Position
     local now = tick()
     local t = X.target
     if t and (not t.Character or not alv(t.Character)) then t = nil end
-
     if t and not ok(t, tid(lp)) then t = nil end
 
     local pos, part, isHead, kind = nil, nil, nil, nil
@@ -882,7 +902,8 @@ local function updateAim(dt)
     end
 
     if t and pos then
-        local smoothPos = smoothAimPos(t, pos, dt)
+        local leadPos = getLeadPosition(t, pos)
+        local smoothPos = smoothAimPos(t, leadPos, dt)
         X.target = t
         X.aimPos = smoothPos
         cown(true)
@@ -959,6 +980,7 @@ addConn(RunService.Heartbeat:Connect(function()
     end
 
     if switchTracker.lastTarget ~= nil and switchTracker.lastTarget ~= t then
+        if switchTracker.scriptSwitched then restoreOriginalWeapon() end
         clearSwitchState()
     end
     switchTracker.lastTarget = t
@@ -988,7 +1010,6 @@ addConn(RunService.Heartbeat:Connect(function()
         switchTracker.shieldTarget = nil
     elseif hasShield then
         if switchTracker.playerManualOverride and switchTracker.overrideTarget == t then
-            -- 玩家手動覆蓋，跳過
         else
             local isNewShield = (switchTracker.shieldTarget ~= t) or (not switchTracker.shieldWasActive)
             if isNewShield then
@@ -1038,7 +1059,7 @@ local function tryFire()
     if not myChar or not alv(myChar) then return end
     local myRoot = rt()
     if not myRoot then return end
-    local origin = myRoot.Position + Vector3.new(0, 1.0, 0)
+    local origin = Workspace.CurrentCamera.CFrame.Position
 
     local t = X.target
     local curPos, curPart, isHead = nil, nil, nil
@@ -1106,19 +1127,24 @@ local function tryFire()
     local distToEnemy = enemyRoot and (enemyRoot.Position - myRoot.Position).Magnitude or 9999
     if distToEnemy < 2.5 then return end
 
-    if not strictRayVisible(origin, curPos, t.Character) then
-        rageLastFire = tick() + 0.01
-        return
-    end
-    if not hasWallClearance(origin, curPos, t.Character) then
-        local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
-        if hp then
-            curPos = hp
-            curPart = hpart
-            isHead = true
-        else
-            rageLastFire = tick() + 0.02
+    local predictedPos = getLeadPosition(t, curPos)
+    if strictRayVisible(origin, predictedPos, t.Character) and hasWallClearance(origin, predictedPos, t.Character) then
+        curPos = predictedPos
+    else
+        if not strictRayVisible(origin, curPos, t.Character) then
+            rageLastFire = tick() + 0.01
             return
+        end
+        if not hasWallClearance(origin, curPos, t.Character) then
+            local hp, hpart = getHeadOnlyAimPoint(t.Character, origin)
+            if hp then
+                curPos = hp
+                curPart = hpart
+                isHead = true
+            else
+                rageLastFire = tick() + 0.02
+                return
+            end
         end
     end
 
