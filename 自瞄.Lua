@@ -88,6 +88,7 @@ local S = {
     closeRangeSkipAllChecks = 2.0,
     meleeAimDelay = 0.5,
     forceMeleeCooldown = 0.2,
+    switchCooldown = 0.5,
 }
 
 local conns = {}
@@ -391,12 +392,6 @@ local function isThrowableWeapon(item)
     return false
 end
 
-local function isMeleeEquipped()
-    local lf = FighterController and FighterController.LocalFighter
-    if not lf then return false end
-    return isMeleeWeapon(lf.EquippedItem)
-end
-
 local function findSprayItem()
     local lf = FighterController and FighterController.LocalFighter
     if not lf then return nil end
@@ -552,21 +547,31 @@ local X = {
 local weaponTrack = {
     lastClass = nil,
     meleeStartTime = 0,
-    lastForceRestore = 0,
-    lastSpraySwitch = 0,
-    lastShieldSwitch = 0,
 }
 
 local switchTracker = {
     scriptSwitched = false,
     originalSlot = nil,
     switchedSlot = nil,
+    switchCooldown = 0,
     shieldTarget = nil,
     shieldWasActive = false,
     katanaWasActive = false,
+    playerManualOverride = false,
+    overrideTarget = nil,
+    lastTarget = nil,
 }
 
+local function clearSwitchState()
+    switchTracker.shieldTarget = nil
+    switchTracker.shieldWasActive = false
+    switchTracker.katanaWasActive = false
+    switchTracker.playerManualOverride = false
+    switchTracker.overrideTarget = nil
+end
+
 local function detectPlayerManualSwitch()
+    if tick() < switchTracker.switchCooldown then return end
     if not switchTracker.scriptSwitched then return end
     local lf = FighterController and FighterController.LocalFighter
     if not lf then return end
@@ -576,6 +581,8 @@ local function detectPlayerManualSwitch()
         switchTracker.scriptSwitched = false
         switchTracker.originalSlot = nil
         switchTracker.switchedSlot = nil
+        switchTracker.playerManualOverride = true
+        switchTracker.overrideTarget = X.target
     end
 end
 
@@ -593,6 +600,7 @@ local function switchToItem(item)
     local ok = pcall(lf.EquipItem, lf, slot)
     if ok then
         switchTracker.switchedSlot = slot
+        switchTracker.switchCooldown = tick() + S.switchCooldown
     end
     return ok
 end
@@ -602,6 +610,7 @@ local function restoreOriginalWeapon()
     local lf = FighterController and FighterController.LocalFighter
     if lf and switchTracker.originalSlot then
         pcall(lf.EquipItem, lf, switchTracker.originalSlot)
+        switchTracker.switchCooldown = tick() + S.switchCooldown
     end
     switchTracker.scriptSwitched = false
     switchTracker.originalSlot = nil
@@ -934,9 +943,8 @@ addConn(RunService.Heartbeat:Connect(function()
 
     if not ENABLED then
         if switchTracker.scriptSwitched then restoreOriginalWeapon() end
-        switchTracker.shieldTarget = nil
-        switchTracker.shieldWasActive = false
-        switchTracker.katanaWasActive = false
+        clearSwitchState()
+        switchTracker.lastTarget = nil
         updateActiveState()
         return
     end
@@ -944,54 +952,62 @@ addConn(RunService.Heartbeat:Connect(function()
     local t = X.target
     if not t or not t.Character or not alv(t.Character) then
         if switchTracker.scriptSwitched then restoreOriginalWeapon() end
-        switchTracker.shieldTarget = nil
-        switchTracker.shieldWasActive = false
-        switchTracker.katanaWasActive = false
+        clearSwitchState()
+        switchTracker.lastTarget = nil
         updateActiveState()
         return
     end
 
+    if switchTracker.lastTarget ~= nil and switchTracker.lastTarget ~= t then
+        clearSwitchState()
+    end
+    switchTracker.lastTarget = t
+
     local hasKatana = enemyHasKatana(t)
     local hasShield = enemyHasShield(t)
+
+    if not hasKatana and not hasShield then
+        if switchTracker.scriptSwitched then restoreOriginalWeapon() end
+        clearSwitchState()
+        updateActiveState()
+        return
+    end
 
     if hasKatana then
         if not isMeleeWeapon(cur) and not isThrowableWeapon(cur) then
             local meleeItem = findMeleeItem()
             local throwItem = findThrowableItem()
-            local switched = false
             if meleeItem then
-                switched = switchToItem(meleeItem)
-            end
-            if not switched and throwItem then
-                switched = switchToItem(throwItem)
+                switchToItem(meleeItem)
+            elseif throwItem then
+                switchToItem(throwItem)
             end
         end
         switchTracker.katanaWasActive = true
         switchTracker.shieldWasActive = false
         switchTracker.shieldTarget = nil
     elseif hasShield then
-        local isNewShield = (switchTracker.shieldTarget ~= t) or (not switchTracker.shieldWasActive)
-        if isNewShield then
-            local sprayItem = findSprayItem()
-            local meleeItem = findMeleeItem()
-            if sprayItem then
-                if not isSprayWeapon(cur) then
-                    switchToItem(sprayItem)
+        if switchTracker.playerManualOverride and switchTracker.overrideTarget == t then
+            -- 玩家手動覆蓋，跳過
+        else
+            local isNewShield = (switchTracker.shieldTarget ~= t) or (not switchTracker.shieldWasActive)
+            if isNewShield then
+                local sprayItem = findSprayItem()
+                local meleeItem = findMeleeItem()
+                if sprayItem then
+                    if not isSprayWeapon(cur) then
+                        switchToItem(sprayItem)
+                    end
+                elseif meleeItem then
+                    if not isMeleeWeapon(cur) then
+                        switchToItem(meleeItem)
+                    end
                 end
-            elseif meleeItem then
-                if not isMeleeWeapon(cur) then
-                    switchToItem(meleeItem)
-                end
+                switchTracker.shieldTarget = t
+                switchTracker.shieldWasActive = true
             end
-            switchTracker.shieldTarget = t
-            switchTracker.shieldWasActive = true
         end
         switchTracker.katanaWasActive = false
-    else
-        if switchTracker.scriptSwitched then restoreOriginalWeapon() end
-        switchTracker.katanaWasActive = false
-        switchTracker.shieldWasActive = false
-        switchTracker.shieldTarget = nil
     end
 
     updateActiveState()
@@ -1169,9 +1185,8 @@ local function stopAim()
     clearAim()
     pcall(rel); pcall(cown, false)
     if switchTracker.scriptSwitched then restoreOriginalWeapon() end
-    switchTracker.shieldTarget = nil
-    switchTracker.shieldWasActive = false
-    switchTracker.katanaWasActive = false
+    clearSwitchState()
+    switchTracker.lastTarget = nil
     reloadPauseUntil = 0
     refreshBox()
 end
