@@ -1,19 +1,64 @@
-if getgenv and getgenv().AimScriptDestroy then
-    pcall(getgenv().AimScriptDestroy)
-end
-
-local AIM_DEAD = false
-local RUNNING = false
-
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
 
 local lp = Players.LocalPlayer
 local PlayerGui = lp:WaitForChild("PlayerGui")
+
+pcall(function() local o = CoreGui:FindFirstChild("AimCheck") if o then o:Destroy() end end)
+pcall(function() local o = PlayerGui:FindFirstChild("AimCheck") if o then o:Destroy() end end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AimCheck"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 2147483647
+if not pcall(function() gui.Parent = CoreGui end) then gui.Parent = PlayerGui end
+
+local W = Color3.new(1, 1, 1)
+local BK = Color3.new(0, 0, 0)
+local ELc = Color3.fromRGB(34, 34, 34)
+local GR = Color3.fromRGB(150, 150, 150)
+
+local holder = Instance.new("Frame")
+holder.Size = UDim2.fromOffset(120, 24)
+holder.Position = UDim2.fromOffset(30, 140)
+holder.BackgroundTransparency = 1
+holder.Active = true
+holder.Parent = gui
+
+local box = Instance.new("TextButton")
+box.Size = UDim2.fromOffset(16, 16)
+box.Position = UDim2.new(0, 3, 0.5, -8)
+box.BackgroundColor3 = ELc
+box.Text = ""
+box.AutoButtonColor = false
+box.BorderSizePixel = 0
+box.Parent = holder
+Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
+
+local boxStroke = Instance.new("UIStroke")
+boxStroke.Color = GR
+boxStroke.Thickness = 1
+boxStroke.Transparency = 0.5
+boxStroke.Parent = box
+
+local label = Instance.new("TextLabel")
+label.Size = UDim2.new(1, -26, 1, 0)
+label.Position = UDim2.new(0, 24, 0, 0)
+label.BackgroundTransparency = 1
+label.Text = "自瞄：關"
+label.TextColor3 = W
+label.TextSize = 11
+label.Font = Enum.Font.Gotham
+label.TextXAlignment = Enum.TextXAlignment.Left
+label.Parent = holder
+
+local AIM_DEAD = false
+local RUNNING = false
 
 local Util, EL, FighterController
 pcall(function() Util = require(ReplicatedStorage.Modules:WaitForChild("Utility")) end)
@@ -23,7 +68,6 @@ local startEnum
 if EL then pcall(function() startEnum = EL:ToEnum("StartShooting") end) end
 
 local S = {
-    on = false,
     range = 1000,
     fireCooldown = 0.025,
     ignoreTeam = true,
@@ -53,7 +97,6 @@ local S = {
     farDist = 100.0,
     nearDist = 35.0,
     veryNearDist = 10.0,
-    pointOverlapMin = 0.05,
     snapDist = 60.0,
 }
 
@@ -93,20 +136,12 @@ local function rebuildWallFilter()
 end
 rebuildWallFilter()
 
-local function hm()
-    local c = lp.Character
-    return c and c:FindFirstChildOfClass("Humanoid")
-end
-local function rt()
-    local c = lp.Character
-    return c and c:FindFirstChild("HumanoidRootPart")
-end
+local function hm() local c = lp.Character; return c and c:FindFirstChildOfClass("Humanoid") end
+local function rt() local c = lp.Character; return c and c:FindFirstChild("HumanoidRootPart") end
 local function alv(c)
     local h = c and c:FindFirstChildOfClass("Humanoid")
     if not h then return false end
-    return h.Health > .001
-        and h:GetState() ~= Enum.HumanoidStateType.Dead
-        and c:IsDescendantOf(Workspace)
+    return h.Health > .001 and h:GetState() ~= Enum.HumanoidStateType.Dead and c:IsDescendantOf(Workspace)
 end
 local function isAirborne()
     local h = hm()
@@ -114,24 +149,8 @@ local function isAirborne()
     local st = h:GetState()
     return st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall
 end
-local function isEnemyAirborne(char)
-    local h = char and char:FindFirstChildOfClass("Humanoid")
-    if not h then return false end
-    local st = h:GetState()
-    return st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall
-end
-local function isEnemyCrouching(char)
-    local h = char and char:FindFirstChildOfClass("Humanoid")
-    if not h then return false end
-    return h.HipHeight and h.HipHeight < 1.5
-end
 
-local playerState = {
-    lastPos = Vector3.zero, lastT = 0,
-    vel = Vector3.zero, speed = 0, prevSpeed = 0,
-    prevTargetPos = Vector3.zero,
-}
-
+local playerState = {lastPos = Vector3.zero, lastT = 0, vel = Vector3.zero, speed = 0, prevSpeed = 0}
 local function updatePlayerState()
     local r = rt()
     if not r then return end
@@ -149,11 +168,7 @@ local function updatePlayerState()
     playerState.lastT = now
 end
 
-local WALL_DIRS = {
-    Vector3.new(1, 0, 0), Vector3.new(-1, 0, 0),
-    Vector3.new(0, 0, 1), Vector3.new(0, 0, -1),
-}
-
+local WALL_DIRS = {Vector3.new(1,0,0), Vector3.new(-1,0,0), Vector3.new(0,0,1), Vector3.new(0,0,-1)}
 local function isPlayerWallStuck()
     local r = rt()
     if not r then return false end
@@ -162,9 +177,7 @@ local function isPlayerWallStuck()
     local blocked = 0
     for _, d in ipairs(WALL_DIRS) do
         local res = Workspace:Raycast(pos, d * 3, wallParams)
-        if res and res.Distance < S.wallBlockThreshold then
-            blocked = blocked + 1
-        end
+        if res and res.Distance < S.wallBlockThreshold then blocked = blocked + 1 end
     end
     return blocked >= 2
 end
@@ -218,43 +231,30 @@ local function getHeightClass(char, myOrigin)
     return "normal"
 end
 
-local function getDistanceClass(char, myRoot)
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not root then return "far" end
-    local d = (root.Position - myRoot.Position).Magnitude
-    if d < S.closeRangeSkipAllChecks then return "very_close" end
-    if d < S.veryNearDist then return "very_near" end
-    if d < S.nearDist then return "near" end
-    if d < S.farDist then return "mid" end
-    return "far"
-end
-
 local function getHeadOffsetVec(head, kind)
     if not head then return Vector3.zero end
     local sz = head.Size
     if kind == "center" then return Vector3.zero end
-    if kind == "top" then return Vector3.new(0, sz.Y * 0.45, 0) end
-    if kind == "top_mid" then return Vector3.new(0, sz.Y * 0.35, 0) end
+    if kind == "top" then return Vector3.new(0, sz.Y * 0.4, 0) end
+    if kind == "top_mid" then return Vector3.new(0, sz.Y * 0.25, 0) end
     if kind == "bottom" then return Vector3.new(0, -sz.Y * 0.42, 0) end
     if kind == "left" then return Vector3.new(-sz.X * 0.42, 0, 0) end
     if kind == "right" then return Vector3.new(sz.X * 0.42, 0, 0) end
     if kind == "front" then return Vector3.new(0, 0, -sz.Z * 0.4) end
     if kind == "back" then return Vector3.new(0, 0, sz.Z * 0.4) end
-    if kind == "topleft" then return Vector3.new(-sz.X * 0.35, sz.Y * 0.3, 0) end
-    if kind == "topright" then return Vector3.new(sz.X * 0.35, sz.Y * 0.3, 0) end
-    if kind == "botleft" then return Vector3.new(-sz.X * 0.35, -sz.Y * 0.3, 0) end
-    if kind == "botright" then return Vector3.new(sz.X * 0.35, -sz.Y * 0.3, 0) end
-    if kind == "fronttop" then return Vector3.new(0, sz.Y * 0.3, -sz.Z * 0.35) end
-    if kind == "frontbot" then return Vector3.new(0, -sz.Y * 0.3, -sz.Z * 0.35) end
+    if kind == "topleft" then return Vector3.new(-sz.X * 0.3, sz.Y * 0.25, 0) end
+    if kind == "topright" then return Vector3.new(sz.X * 0.3, sz.Y * 0.25, 0) end
+    if kind == "botleft" then return Vector3.new(-sz.X * 0.3, -sz.Y * 0.3, 0) end
+    if kind == "botright" then return Vector3.new(sz.X * 0.3, -sz.Y * 0.3, 0) end
     return Vector3.zero
 end
 
 local HEAD_ORDER_CTX = {
     normal = {"center","top_mid","left","right","bottom","topleft","topright","botleft","botright","front","back","top"},
-    high = {"top_mid","center","top","topleft","topright","left","right","bottom","front","back"},
-    extreme_high = {"top","top_mid","center","topleft","topright","fronttop","front","left","right"},
-    low = {"center","bottom","botleft","botright","left","right","top_mid","front","back"},
-    extreme_low = {"bottom","botleft","botright","center","left","right","frontbot","front"},
+    high = {"center","top_mid","bottom","left","right","topleft","topright","front","back","top"},
+    extreme_high = {"center","bottom","top_mid","left","right","botleft","botright","front"},
+    low = {"center","bottom","top_mid","left","right","botleft","botright","front","back"},
+    extreme_low = {"center","top_mid","bottom","left","right","topleft","topright","front"},
 }
 
 local function getHeadOrder(ctx)
@@ -304,16 +304,18 @@ end
 
 local function applyHeightPush(char, head, basePos, origin, ctx)
     if not head then return basePos end
+    if ctx == "high" or ctx == "extreme_high" then return basePos end
+    if ctx == "normal" then return basePos end
     local myRoot = rt()
     if not myRoot then return basePos end
     local myOrigin = myRoot.Position + Vector3.new(0, 1.0, 0)
     local dy = head.Position.Y - myOrigin.Y
-    if dy > S.normalDyMin and dy < S.normalDyMax then return basePos end
+    if dy > S.normalDyMin then return basePos end
     local dist = (head.Position - myOrigin).Magnitude
     if dist < 0.1 then return basePos end
     local angle = math.atan2(dy, dist)
-    local pushY = math.sin(angle) * head.Size.Y * 0.35
-    local maxPush = head.Size.Y * 0.4
+    local pushY = math.sin(angle) * head.Size.Y * 0.25
+    local maxPush = head.Size.Y * 0.3
     if pushY > maxPush then pushY = maxPush end
     if pushY < -maxPush then pushY = -maxPush end
     if math.abs(pushY) < 0.02 then return basePos end
@@ -324,21 +326,9 @@ local function applyHeightPush(char, head, basePos, origin, ctx)
     return basePos
 end
 
-local BODY_ORDER_DEFAULT = {
-    "UpperTorso","LowerTorso","Torso",
-    "LeftUpperArm","RightUpperArm","Left Arm","Right Arm",
-    "LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg",
-}
-local BODY_ORDER_HIGH = {
-    "UpperTorso","Torso","LowerTorso",
-    "Left Arm","Right Arm","LeftUpperArm","RightUpperArm",
-    "Left Leg","Right Leg","LeftUpperLeg","RightUpperLeg",
-}
-local BODY_ORDER_LOW = {
-    "Torso","LowerTorso","UpperTorso",
-    "LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg",
-    "LeftUpperArm","RightUpperArm","Left Arm","Right Arm",
-}
+local BODY_ORDER_DEFAULT = {"UpperTorso","LowerTorso","Torso","LeftUpperArm","RightUpperArm","Left Arm","Right Arm","LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg"}
+local BODY_ORDER_HIGH = {"UpperTorso","Torso","LowerTorso","Left Arm","Right Arm","LeftUpperArm","RightUpperArm","Left Leg","Right Leg","LeftUpperLeg","RightUpperLeg"}
+local BODY_ORDER_LOW = {"Torso","LowerTorso","UpperTorso","LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","LeftUpperArm","RightUpperArm","Left Arm","Right Arm"}
 
 local function findBodyPart(char, name)
     local p = char:FindFirstChild(name)
@@ -377,12 +367,7 @@ local function getBodyAimPos(char, origin, ctx)
                 return part.Position, part, name
             end
             local sz = part.Size
-            local offsets = {
-                Vector3.new(sz.X * 0.4, 0, 0),
-                Vector3.new(-sz.X * 0.4, 0, 0),
-                Vector3.new(0, sz.Y * 0.35, 0),
-                Vector3.new(0, -sz.Y * 0.35, 0),
-            }
+            local offsets = {Vector3.new(sz.X * 0.4, 0, 0), Vector3.new(-sz.X * 0.4, 0, 0), Vector3.new(0, sz.Y * 0.35, 0), Vector3.new(0, -sz.Y * 0.35, 0)}
             for _, off in ipairs(offsets) do
                 local pos = part.Position + off
                 if strictRayVisible(origin, pos, char) then
@@ -409,12 +394,9 @@ local function getBestRealAimPoint(char, origin, myOrigin)
                 break
             end
         end
-
         if headVisibleAny then
             local dirFromEnemy
-            if enemyRoot then
-                dirFromEnemy = (origin - enemyRoot.Position).Unit
-            end
+            if enemyRoot then dirFromEnemy = (origin - enemyRoot.Position).Unit end
             local headPos = resolveHeadAimPos(char, head, origin, ctx, dirFromEnemy)
             if headPos then
                 local pushed = applyHeightPush(char, head, headPos, origin, ctx)
@@ -424,9 +406,7 @@ local function getBestRealAimPoint(char, origin, myOrigin)
     end
 
     local bodyPos, bodyPart, bodyName = getBodyAimPos(char, origin, ctx)
-    if bodyPos then
-        return bodyPos, bodyPart, false, "body_" .. (bodyName or "unknown") .. "_" .. ctx
-    end
+    if bodyPos then return bodyPos, bodyPart, false, "body_" .. (bodyName or "unknown") .. "_" .. ctx end
 
     if head and head:IsA("BasePart") then
         for _, kind in ipairs(getHeadOrder(ctx)) do
@@ -436,21 +416,7 @@ local function getBestRealAimPoint(char, origin, myOrigin)
             end
         end
     end
-
     return nil, nil, false, nil
-end
-
-local function isHeadVisibleAny(char, origin, ctx)
-    if not char or not origin then return false end
-    local head = char:FindFirstChild("Head") or char:FindFirstChild("head")
-    if not head or not head:IsA("BasePart") then return false end
-    for _, kind in ipairs(getHeadOrder(ctx or "normal")) do
-        local pos = head.Position + getHeadOffsetVec(head, kind)
-        if strictRayVisible(origin, pos, char) then
-            return true
-        end
-    end
-    return false
 end
 
 local katanaUntil = setmetatable({}, {__mode="k"})
@@ -466,11 +432,7 @@ local function isKatanaActive(plr)
     if tick() > t then katanaUntil[plr] = nil; return false end
     return true
 end
-
-local function looksLikeKatana(obj)
-    if not obj then return false end
-    return obj.Name:lower():find("katana", 1, true) ~= nil
-end
+local function looksLikeKatana(obj) return obj and obj.Name:lower():find("katana", 1, true) ~= nil end
 
 local function enemyHasKatana(plr)
     if not plr then return false end
@@ -483,9 +445,7 @@ local function enemyHasKatana(plr)
                     if eq then
                         local cls = (eq.Info and eq.Info.Class) or eq.Class
                         local name = ((eq.Info and eq.Info.Name) or eq.Name or ""):lower()
-                        if cls == "Melee" and name:find("katana", 1, true) then
-                            return true
-                        end
+                        if cls == "Melee" and name:find("katana", 1, true) then return true end
                         return false
                     end
                     break
@@ -500,9 +460,7 @@ local function enemyHasKatana(plr)
                 if looksLikeKatana(d) then return true end
                 if d:IsA("Tool") or d:IsA("Model") then
                     for _, sub in ipairs(d:GetChildren()) do
-                        if (sub:IsA("BasePart") or sub:IsA("Model")) and looksLikeKatana(sub) then
-                            return true
-                        end
+                        if (sub:IsA("BasePart") or sub:IsA("Model")) and looksLikeKatana(sub) then return true end
                     end
                 end
             end
@@ -530,12 +488,7 @@ end
 
 task.spawn(function()
     local funcs = {"StartAiming","StartBlocking","Block","Deflect","Parry","StartParry","ToggleBlock","Guard","StartGuard"}
-    local bases = {
-        lp.PlayerScripts.Modules.Items,
-        lp.PlayerScripts.Modules.ItemTypes,
-        ReplicatedStorage.Modules.ItemTypes,
-        ReplicatedStorage.Modules.Items,
-    }
+    local bases = {lp.PlayerScripts.Modules.Items, lp.PlayerScripts.Modules.ItemTypes, ReplicatedStorage.Modules.ItemTypes, ReplicatedStorage.Modules.Items}
     local hooked = false
     local deadline = tick() + 20
     while not hooked and tick() < deadline do
@@ -608,29 +561,21 @@ task.spawn(function()
             hum.StateChanged:Connect(function(old, new)
                 if AIM_DEAD then return end
                 local s = tostring(new):lower()
-                if s:find("block") or s:find("parry") or s:find("deflect") then
-                    markKatana(p, 1.2)
-                end
+                if s:find("block") or s:find("parry") or s:find("deflect") then markKatana(p, 1.2) end
             end)
         end
     end
     local function watchPlayer(p)
         if AIM_DEAD or p == lp then return end
         if p.Character then watchChar(p, p.Character) end
-        p.CharacterAdded:Connect(function(c)
-            if AIM_DEAD then return end
-            watchChar(p, c)
-        end)
+        p.CharacterAdded:Connect(function(c) if AIM_DEAD then return end watchChar(p, c) end)
     end
     for _, p in ipairs(Players:GetPlayers()) do watchPlayer(p) end
-    Players.PlayerAdded:Connect(function(p)
-        if AIM_DEAD then return end
-        watchPlayer(p)
-    end)
+    Players.PlayerAdded:Connect(function(p) if AIM_DEAD then return end watchPlayer(p) end)
 end)
 
 local reloadPauseUntil = 0
-addConn(UIS.InputBegan:Connect(function(input, gameProcessed)
+addConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if AIM_DEAD or gameProcessed then return end
     if input.KeyCode == Enum.KeyCode.R then reloadPauseUntil = tick() + 1.8 end
 end))
@@ -640,15 +585,8 @@ local X = {
     tc = setmetatable({}, {__mode="k"}),
     co = false, ct = nil,
     lk = false, sa = true,
-    target = nil,
-    aimPos = nil,
-    aimOrigin = nil,
-    allKatana = false,
-    lastPick = 0,
-    lastHeadScan = 0,
-    lastSwitch = 0,
-    targetDistClass = "far",
-    targetHeightClass = "normal",
+    target = nil, aimPos = nil, aimOrigin = nil,
+    lastPick = 0, lastHeadScan = 0, lastSwitch = 0,
 }
 
 local function tid(p)
@@ -693,7 +631,6 @@ local function ok(p, m)
 end
 
 local enemyState = setmetatable({}, {__mode="k"})
-
 local function updateEnemyState(plr)
     local char = plr.Character
     if not char then enemyState[plr] = nil; return end
@@ -703,10 +640,7 @@ local function updateEnemyState(plr)
     if not myRoot then return end
     local st = enemyState[plr]
     local now = tick()
-    if not st then
-        st = {lastPos = root.Position, lastT = now, vel = Vector3.zero, speed = 0}
-        enemyState[plr] = st
-    end
+    if not st then st = {lastPos = root.Position, lastT = now, vel = Vector3.zero, speed = 0} enemyState[plr] = st end
     local dt = now - st.lastT
     if dt > 0.02 and dt < 0.5 then
         local dp = root.Position - st.lastPos
@@ -718,8 +652,6 @@ local function updateEnemyState(plr)
     st.dist = (root.Position - myRoot.Position).Magnitude
     st.hasKatana = enemyHasKatana(plr)
     st.katanaActive = isKatanaActive(plr)
-    st.airborne = isEnemyAirborne(char)
-    st.crouching = isEnemyCrouching(char)
 end
 
 local function countKatanaNear(range)
@@ -767,7 +699,6 @@ local function pickTargetFromOrigin(origin, myOrigin)
     local m = tid(lp)
     local myRoot = rt()
     if not myRoot or not origin then return nil end
-
     local cands = {}
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= lp and ok(p, m) then
@@ -776,59 +707,38 @@ local function pickTargetFromOrigin(origin, myOrigin)
             if root then
                 local st = enemyState[p] or {}
                 if not (st.speed and st.speed > S.enemySpeedSkip) then
-                    cands[#cands + 1] = {
-                        p = p,
-                        d = (root.Position - myRoot.Position).Magnitude,
-                        katana = st.hasKatana or st.katanaActive or isKatanaActive(p),
-                    }
+                    cands[#cands + 1] = {p = p, d = (root.Position - myRoot.Position).Magnitude, katana = st.hasKatana or st.katanaActive or isKatanaActive(p)}
                 end
             end
         end
     end
     table.sort(cands, function(a, b) return a.d < b.d end)
-
     for i = 1, #cands do
         local c = cands[i]
         local char = c.p.Character
         if char and alv(char) then
             local pos, part, isHead, tag = getBestRealAimPoint(char, origin, myOrigin)
-            if pos then
-                return c.p, pos, part, isHead, tag
-            end
+            if pos then return c.p, pos, part, isHead, tag end
         end
     end
     return nil
 end
 
-local aimSmooth = { pos = nil, t = nil }
-
+local aimSmooth = {pos = nil, t = nil}
 local function smoothAimPos(t, targetPos, dt)
-    if not aimSmooth.pos or aimSmooth.t ~= t then
-        aimSmooth.pos = targetPos
-        aimSmooth.t = t
-        return targetPos
-    end
-    if (aimSmooth.pos - targetPos).Magnitude > S.snapDist then
-        aimSmooth.pos = targetPos
-        return targetPos
-    end
+    if not aimSmooth.pos or aimSmooth.t ~= t then aimSmooth.pos = targetPos aimSmooth.t = t return targetPos end
+    if (aimSmooth.pos - targetPos).Magnitude > S.snapDist then aimSmooth.pos = targetPos return targetPos end
     local alpha = math.clamp(dt * S.aimPosSmooth, 0.4, 0.97)
     aimSmooth.pos = aimSmooth.pos:Lerp(targetPos, alpha)
     return aimSmooth.pos
 end
-
-local function resetAimSmooth()
-    aimSmooth.pos = nil
-    aimSmooth.t = nil
-end
+local function resetAimSmooth() aimSmooth.pos = nil aimSmooth.t = nil end
 
 local function cown(on)
     local cam = Workspace.CurrentCamera
     if on then
         if not X.co then X.co = true X.ct = cam.CameraType end
-        if cam.CameraType ~= Enum.CameraType.Scriptable then
-            cam.CameraType = Enum.CameraType.Scriptable
-        end
+        if cam.CameraType ~= Enum.CameraType.Scriptable then cam.CameraType = Enum.CameraType.Scriptable end
     elseif X.co then
         X.co = false
         cam.CameraType = X.ct or Enum.CameraType.Custom
@@ -837,14 +747,7 @@ end
 
 local function lookSmooth(cam, tp, dt)
     if not cam or not tp then return end
-    local cpos
-    if isAirborne() then
-        local r = rt()
-        if not r then return end
-        cpos = Vector3.new(r.Position.X, r.Position.Y + 3, r.Position.Z)
-    else
-        cpos = cam.CFrame.Position
-    end
+    local cpos = cam.CFrame.Position
     local dir = tp - cpos
     if dir.Magnitude < 0.1 then return end
     local desired = CFrame.lookAt(Vector3.zero, dir)
@@ -875,38 +778,22 @@ local function rel()
     if h then h.AutoRotate = X.sa end
 end
 
-local function clearAim()
-    X.target, X.aimPos, X.aimOrigin = nil, nil, nil
-    resetAimSmooth()
-end
-
-local function setAimTarget(t, pos, origin, distClass, heightClass)
-    X.target = t
-    X.aimPos = pos
-    X.aimOrigin = origin
-    X.targetDistClass = distClass or X.targetDistClass
-    X.targetHeightClass = heightClass or X.targetHeightClass
-end
+local function clearAim() X.target, X.aimPos, X.aimOrigin = nil, nil, nil resetAimSmooth() end
+local function setAimTarget(t, pos, origin) X.target = t X.aimPos = pos X.aimOrigin = origin end
 
 local function updateAim(dt)
-    if AIM_DEAD or not RUNNING or not S.on then
+    if AIM_DEAD or not RUNNING then
         if X.co or X.lk then rel() cown(false) end
         return
     end
-
     updatePlayerState()
-
     local cam = Workspace.CurrentCamera
     local myChar = lp.Character
-    if not myChar or not alv(myChar) then
-        clearAim(); rel() cown(false); return
-    end
+    if not myChar or not alv(myChar) then clearAim() rel() cown(false) return end
     local myRoot = rt()
-    if not myRoot then clearAim(); rel() cown(false); return end
+    if not myRoot then clearAim() rel() cown(false) return end
 
-    local myHead = myChar:FindFirstChild("Head")
     local primaryOrigin = myRoot.Position + Vector3.new(0, 1.0, 0)
-    local headOrigin = (myHead and myHead:IsA("BasePart")) and myHead.Position or primaryOrigin
 
     local distToNearest = 9999
     for _, p in ipairs(Players:GetPlayers()) do
@@ -919,10 +806,7 @@ local function updateAim(dt)
         end
     end
     local closeRange = distToNearest < S.closeRangeSkipAllChecks
-
-    if not closeRange and isPlayerBlocked() then
-        clearAim(); rel() cown(false); return
-    end
+    if not closeRange and isPlayerBlocked() then clearAim() rel() cown(false) return end
 
     local now = tick()
     local t = X.target
@@ -931,21 +815,13 @@ local function updateAim(dt)
     local pos, part, isHead, tag = nil, nil, nil, nil
     if t then
         pos, part, isHead, tag = getBestRealAimPoint(t.Character, primaryOrigin, primaryOrigin)
-        if not pos then
-            pos, part, isHead, tag = getBestRealAimPoint(t.Character, headOrigin, primaryOrigin)
-        end
     end
 
     if not pos then
         if now - X.lastPick > S.pickInterval then
             X.lastPick = now
             local nt, npos, npart, nhead, ntag = pickTargetFromOrigin(primaryOrigin, primaryOrigin)
-            if not nt then
-                nt, npos, npart, nhead, ntag = pickTargetFromOrigin(headOrigin, primaryOrigin)
-            end
-            if nt and npos then
-                t, pos, part, isHead, tag = nt, npos, npart, nhead, ntag
-            end
+            if nt and npos then t, pos, part, isHead, tag = nt, npos, npart, nhead, ntag end
         end
     end
 
@@ -953,11 +829,19 @@ local function updateAim(dt)
         X.lastHeadScan = now
         if t and t.Character and alv(t.Character) then
             local ctx = getHeightClass(t.Character, primaryOrigin)
-            if not isHeadVisibleAny(t.Character, primaryOrigin, ctx) then
-                local nt, npos, npart, nhead, ntag = pickTargetFromOrigin(primaryOrigin, primaryOrigin)
-                if nt and nhead then
-                    t, pos, part, isHead, tag = nt, npos, npart, nhead, ntag
+            local head = t.Character:FindFirstChild("Head")
+            local headVisible = false
+            if head and head:IsA("BasePart") then
+                for _, kind in ipairs(getHeadOrder(ctx)) do
+                    if strictRayVisible(primaryOrigin, head.Position + getHeadOffsetVec(head, kind), t.Character) then
+                        headVisible = true
+                        break
+                    end
                 end
+            end
+            if not headVisible then
+                local nt, npos, npart, nhead, ntag = pickTargetFromOrigin(primaryOrigin, primaryOrigin)
+                if nt and nhead then t, pos, part, isHead, tag = nt, npos, npart, nhead, ntag end
             end
         end
     end
@@ -971,9 +855,7 @@ local function updateAim(dt)
         else
             smoothPos = smoothAimPos(t, pos, dt)
         end
-        local dClass = getDistanceClass(t.Character, myRoot)
-        local hClass = getHeightClass(t.Character, primaryOrigin)
-        setAimTarget(t, smoothPos, primaryOrigin, dClass, hClass)
+        setAimTarget(t, smoothPos, primaryOrigin)
         cown(true)
         lookSmooth(cam, smoothPos, dt)
         fcSmooth(smoothPos, dt)
@@ -984,11 +866,7 @@ local function updateAim(dt)
     rel() cown(false)
 end
 
-local katanaWatch = {
-    switched = false,
-    originalSlot = nil,
-    lastSwitchT = 0,
-}
+local katanaWatch = {switched = false, originalSlot = nil, lastSwitchT = 0}
 
 local function ensureMeleeWeapon()
     local lf = FighterController and FighterController.LocalFighter
@@ -1010,31 +888,24 @@ end
 
 local function shouldSwitchToMelee()
     local nearest = nearestKatanaDistance()
-    if katanaWatch.switched then
-        return nearest <= S.exitMeleeDist
-    else
-        if nearest <= S.enterMeleeDist then return true end
-        if countKatanaNear(S.katanaRange) >= 2 then return true end
-        return false
-    end
+    if katanaWatch.switched then return nearest <= S.exitMeleeDist end
+    if nearest <= S.enterMeleeDist then return true end
+    if countKatanaNear(S.katanaRange) >= 2 then return true end
+    return false
 end
 
 local function restoreMeleeWeapon()
     if not katanaWatch.switched then return end
     local lf = FighterController and FighterController.LocalFighter
-    if lf and katanaWatch.originalSlot then
-        pcall(lf.EquipItem, lf, katanaWatch.originalSlot)
-    end
+    if lf and katanaWatch.originalSlot then pcall(lf.EquipItem, lf, katanaWatch.originalSlot) end
     katanaWatch.switched = false
     katanaWatch.originalSlot = nil
 end
 
 local lastEnemyStateUpdate = 0
-
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD then return end
     updatePlayerState()
-
     local now = tick()
     if now - lastEnemyStateUpdate > 0.02 then
         lastEnemyStateUpdate = now
@@ -1042,16 +913,13 @@ addConn(RunService.Heartbeat:Connect(function()
             if p ~= lp then updateEnemyState(p) end
         end
     end
-    if not RUNNING or not S.on then restoreMeleeWeapon(); return end
-
+    if not RUNNING then restoreMeleeWeapon() return end
     local lf = FighterController and FighterController.LocalFighter
     if not lf then return end
     local cur = lf.EquippedItem
     local curClass = cur and ((cur.Info and cur.Info.Class) or cur.Class)
-
     local shouldSwitch = shouldSwitchToMelee()
     local canSwitch = (now - katanaWatch.lastSwitchT) >= S.switchCooldown
-
     if shouldSwitch then
         if curClass ~= "Melee" and not katanaWatch.switched and canSwitch then
             if ensureMeleeWeapon() then
@@ -1069,22 +937,17 @@ addConn(RunService.Heartbeat:Connect(function()
 end))
 
 local rageLastFire = 0
-
 local function tryFire()
-    if AIM_DEAD or not RUNNING or not S.on then return end
+    if AIM_DEAD or not RUNNING then return end
     if tick() < reloadPauseUntil then return end
-
     if katanaWatch.switched then return end
-
     if tick() - rageLastFire < S.fireCooldown then return end
-
     if not FighterController or not FighterController.LocalFighter then return end
     local lf = FighterController.LocalFighter
     local item = lf.EquippedItem
     if not item then return end
     local myClass = (item.Info and item.Info.Class) or item.Class
     if not Util or not startEnum then return end
-
     if myClass == "Gun" then
         local rl = item._reload_cooldown
         if type(rl) == "number" and rl > tick() then return end
@@ -1098,37 +961,21 @@ local function tryFire()
     if not myChar or not alv(myChar) then return end
     local myRoot = rt()
     if not myRoot then return end
-    local myHead = myChar:FindFirstChild("Head")
 
     local primaryOrigin = myRoot.Position + Vector3.new(0, 1.0, 0)
-    local headOrigin = (myHead and myHead:IsA("BasePart")) and myHead.Position or primaryOrigin
 
     local t = X.target
     local curPos, curPart, isHead, tag = nil, nil, nil, nil
 
     if t and t.Character and alv(t.Character) then
         local est = enemyState[t]
-        if est and est.speed and est.speed > S.enemySpeedSkip then
-            rageLastFire = tick() + 0.05; return
-        end
+        if est and est.speed and est.speed > S.enemySpeedSkip then rageLastFire = tick() + 0.05 return end
         curPos, curPart, isHead, tag = getBestRealAimPoint(t.Character, primaryOrigin, primaryOrigin)
-        if not curPos then
-            curPos, curPart, isHead, tag = getBestRealAimPoint(t.Character, headOrigin, primaryOrigin)
-            if curPos then primaryOrigin = headOrigin end
-        end
     end
 
     if not curPos then
         local nt, npos, npart, nhead, ntag = pickTargetFromOrigin(primaryOrigin, primaryOrigin)
-        if not nt then
-            nt, npos, npart, nhead, ntag = pickTargetFromOrigin(headOrigin, primaryOrigin)
-            if nt then primaryOrigin = headOrigin end
-        end
-        if nt and npos then
-            t, curPos, curPart, isHead, tag = nt, npos, npart, nhead, ntag
-        else
-            return
-        end
+        if nt and npos then t, curPos, curPart, isHead, tag = nt, npos, npart, nhead, ntag else return end
     end
 
     if not t or not curPos or not t.Character then return end
@@ -1139,43 +986,14 @@ local function tryFire()
     local distToEnemy = enemyRoot and myNewRoot and (enemyRoot.Position - myNewRoot.Position).Magnitude or 9999
     local closeRange = distToEnemy < S.closeRangeSkipAllChecks
 
-    if myNewRoot and isPlayerBlocked() and not closeRange then
-        clearAim()
-        return
-    end
+    if myNewRoot and isPlayerBlocked() and not closeRange then clearAim() return end
 
     if not closeRange then
-        if not strictRayVisible(primaryOrigin, curPos, t.Character) then
-            rageLastFire = tick() + 0.01
-            return
-        end
         if not strictRayVisible(myNewOrigin, curPos, t.Character) then
             local hp, hpart, hhead, htag = getBestRealAimPoint(t.Character, myNewOrigin, myNewOrigin)
-            if hp then
-                curPos, curPart, isHead, tag = hp, hpart, hhead, htag
-            else
-                rageLastFire = tick() + 0.01
-                return
-            end
+            if hp then curPos, curPart, isHead, tag = hp, hpart, hhead, htag else rageLastFire = tick() + 0.01 return end
         end
-        if not hasWallClearance(myNewOrigin, curPos, t.Character) then
-            rageLastFire = tick() + 0.02
-            return
-        end
-        local camCheck = Workspace.CurrentCamera
-        if camCheck then
-            local camPos = camCheck.CFrame.Position
-            if (camPos - curPos).Magnitude < 200 then
-                if not strictRayVisible(camPos, curPos, t.Character) then
-                    local side1 = curPos + Vector3.new(0.5, 0, 0)
-                    local side2 = curPos - Vector3.new(0.5, 0, 0)
-                    if not strictRayVisible(camPos, side1, t.Character) and not strictRayVisible(camPos, side2, t.Character) then
-                        rageLastFire = tick() + 0.02
-                        return
-                    end
-                end
-            end
-        end
+        if not hasWallClearance(myNewOrigin, curPos, t.Character) then rageLastFire = tick() + 0.02 return end
     end
 
     if distToEnemy < S.closeRangeNoDistSkip then return end
@@ -1197,36 +1015,23 @@ local function tryFire()
         return
     end
 
-    local dClass = getDistanceClass(t.Character, myNewRoot or myRoot)
-    local hClass = getHeightClass(t.Character, myNewOrigin)
-    setAimTarget(t, curPos, myNewOrigin, dClass, hClass)
+    setAimTarget(t, curPos, myNewOrigin)
 
     rageLastFire = tick()
     local aimCF = CFrame.lookAt(myNewOrigin, curPos)
     local head = t.Character:FindFirstChild("Head")
     local targetCF = head and head.CFrame or CFrame.new(curPos)
-    local offset = Vector3.new(
-        (math.random() - 0.5) * 0.0008,
-        (math.random() - 0.5) * 0.0008,
-        (math.random() - 0.5) * 0.0008)
+    local offset = Vector3.new((math.random() - 0.5) * 0.0008, (math.random() - 0.5) * 0.0008, (math.random() - 0.5) * 0.0008)
     local aimedPos = curPos + offset
     local objSpace = targetCF:ToObjectSpace(CFrame.new(aimedPos))
-    local camData = {
-        [utf8.char(1)] = {
-            [utf8.char(0)] = Util:EncodeCFrame(aimCF),
-            [utf8.char(1)] = Util:EncodeCFrame(targetCF),
-            [utf8.char(2)] = head or t.Character:FindFirstChild("HumanoidRootPart") or t.Character,
-            [utf8.char(3)] = Util:EncodeCFrame(objSpace),
-        }
-    }
+    local camData = {[utf8.char(1)] = {[utf8.char(0)] = Util:EncodeCFrame(aimCF), [utf8.char(1)] = Util:EncodeCFrame(targetCF), [utf8.char(2)] = head or t.Character:FindFirstChild("HumanoidRootPart") or t.Character, [utf8.char(3)] = Util:EncodeCFrame(objSpace)}}
     pcall(function()
-        ReplicatedStorage.Remotes.Replication.Fighter.UseItem:FireServer(
-            item:Get("ObjectID"), startEnum, camData, nil)
+        ReplicatedStorage.Remotes.Replication.Fighter.UseItem:FireServer(item:Get("ObjectID"), startEnum, camData, nil)
     end)
 end
 
 addConn(RunService.Heartbeat:Connect(function()
-    if AIM_DEAD or not RUNNING or not S.on then return end
+    if AIM_DEAD or not RUNNING then return end
     tryFire()
     tryFire()
 end))
@@ -1239,66 +1044,42 @@ end)
 addConn(lp.CharacterAdded:Connect(function()
     if AIM_DEAD then return end
     clearAim()
-    headOffsetCache[lp.Character] = nil
     rel() cown(false)
 end))
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "AimToggleBtn"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 2147483647
-if not pcall(function() gui.Parent = CoreGui end) then gui.Parent = PlayerGui end
-
-local btn = Instance.new("TextButton")
-btn.Size = UDim2.fromOffset(70, 30)
-btn.Position = UDim2.new(0, 20, 0, 120)
-btn.BackgroundColor3 = Color3.fromRGB(34, 34, 34)
-btn.TextColor3 = Color3.new(1, 1, 1)
-btn.TextSize = 14
-btn.Font = Enum.Font.GothamBold
-btn.Text = "AIM: OFF"
-btn.AutoButtonColor = false
-btn.BorderSizePixel = 0
-btn.Active = true
-btn.ZIndex = 100
-btn.Parent = gui
-Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(150, 150, 150)
-stroke.Thickness = 1.5
-stroke.Parent = btn
-
-local function refreshBtn()
-    if S.on and RUNNING and not AIM_DEAD then
-        btn.BackgroundColor3 = Color3.new(1, 1, 1)
-        btn.TextColor3 = Color3.new(0, 0, 0)
-        btn.Text = "AIM: ON"
-        stroke.Color = Color3.new(1, 1, 1)
+local function refreshUI()
+    if RUNNING then
+        box.BackgroundColor3 = W
+        box.Text = "✓"
+        box.TextColor3 = BK
+        box.TextSize = 11
+        box.Font = Enum.Font.GothamBold
+        boxStroke.Color = W
+        boxStroke.Transparency = 0
+        label.Text = "自瞄：開"
     else
-        btn.BackgroundColor3 = Color3.fromRGB(34, 34, 34)
-        btn.TextColor3 = Color3.new(1, 1, 1)
-        btn.Text = "AIM: OFF"
-        stroke.Color = Color3.fromRGB(150, 150, 150)
+        box.BackgroundColor3 = ELc
+        box.Text = ""
+        boxStroke.Color = GR
+        boxStroke.Transparency = 0.5
+        label.Text = "自瞄：關"
     end
 end
+refreshUI()
 
 local function pauseCleanup()
-    S.on = false
     RUNNING = false
     clearAim()
-    X.allKatana = false
     pcall(rel); pcall(cown, false)
     restoreMeleeWeapon()
     reloadPauseUntil = 0
-    refreshBtn()
+    refreshUI()
 end
 
 local function startAim()
     if AIM_DEAD then return false end
     RUNNING = true
-    S.on = true
-    refreshBtn()
+    refreshUI()
     return true
 end
 
@@ -1306,8 +1087,6 @@ local function destroyAll()
     if AIM_DEAD then return end
     AIM_DEAD = true
     RUNNING = false
-    S.on = false
-
     pcall(function() RunService:UnbindFromRenderStep("PrecisionAimView") end)
     pcall(function()
         local cam = Workspace.CurrentCamera
@@ -1317,62 +1096,56 @@ local function destroyAll()
         local h = hm()
         if h and X.lk then h.AutoRotate = X.sa end
     end)
-    X.co = false; X.lk = false
-    X.target = nil; X.aimPos = nil; X.aimOrigin = nil
-    X.allKatana = false
+    X.co = false X.lk = false
+    clearAim()
     restoreMeleeWeapon()
     disconnectAll()
     pcall(function() gui:Destroy() end)
-
-    if getgenv then
-        getgenv().AimScriptDestroy = nil
-        getgenv().AimScriptStart = nil
-        getgenv().AimScriptStop = nil
-        getgenv().AimScriptLoaded = nil
-    end
 end
 
-if getgenv then
-    getgenv().AimScriptStart = startAim
-    getgenv().AimScriptStop = pauseCleanup
-    getgenv().AimScriptDestroy = destroyAll
-    getgenv().AimScriptLoaded = true
-end
-
-refreshBtn()
-
-btn.MouseButton1Click:Connect(function()
-    if AIM_DEAD then return end
-    if S.on and RUNNING then pauseCleanup() else startAim() end
+box.MouseButton1Click:Connect(function()
+    if RUNNING then pauseCleanup() else startAim() end
 end)
 
-local dragging = false
-local dragTarget = nil
+local dragging, moved = false, false
 local dragStart, startPos
 
-local function bindDrag(b)
-    b.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragTarget = b
-            dragStart = i.Position
-            startPos = b.Position
-        end
-    end)
-end
-bindDrag(btn)
+holder.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        moved = false
+        dragStart = i.Position
+        startPos = holder.Position
+    end
+end)
 
-UIS.InputChanged:Connect(function(i)
-    if not dragging or not dragTarget then return end
+UserInputService.InputChanged:Connect(function(i)
+    if not dragging then return end
     if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
     local d = i.Position - dragStart
     if d.Magnitude < 6 then return end
-    dragTarget.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    moved = true
+    holder.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 end)
 
-UIS.InputEnded:Connect(function(i)
+UserInputService.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        if moved then moved = false end
         dragging = false
-        dragTarget = nil
+    end
+end)
+
+local holdConn = nil
+holder.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        if holdConn then holdConn:Disconnect() end
+        holdConn = task.delay(1, function()
+            if dragging and not moved then destroyAll() end
+        end)
+    end
+end)
+UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        if holdConn then pcall(function() task.cancel(holdConn) end) holdConn = nil end
     end
 end)
