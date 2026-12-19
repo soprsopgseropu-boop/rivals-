@@ -71,25 +71,25 @@ local startEnum
 if EL then pcall(function() startEnum = EL:ToEnum("StartShooting") end) end
 
 local S = {
-    range = 1000,
-    fireCooldown = 0.025,
+    range = math.huge,
+    fireCooldown = 0.01,
     ignoreTeam = true,
     katanaRange = 100,
     enterMeleeDist = 55,
     exitMeleeDist = 85,
     nearKatanaBlock = 50,
     enemySpeedSkip = 150,
-    camSmooth = 80,
-    rootSmooth = 60,
-    aimPosSmooth = 80,
+    camSmooth = 500,
+    rootSmooth = 500,
+    aimPosSmooth = 500,
     pickInterval = 0.015,
     headRescanInterval = 0.025,
     wallClearance = 1.5,
     closeRangeSkipAllChecks = 2.0,
-    meleeAimDelay = 0.5,
+    meleeAimDelay = 0.3,
     forceMeleeCooldown = 0.2,
     switchCooldown = 0.8,
-    leadTime = 0.06,
+    leadTime = 0.08,
 }
 
 local conns = {}
@@ -766,7 +766,7 @@ end
 local aimSmooth = {pos = nil, t = nil}
 local function smoothAimPos(t, targetPos, dt)
     if not aimSmooth.pos or aimSmooth.t ~= t then aimSmooth.pos = targetPos aimSmooth.t = t return targetPos end
-    local alpha = math.clamp(dt * S.aimPosSmooth, 0.5, 0.99)
+    local alpha = math.clamp(dt * S.aimPosSmooth, 0.5, 0.999)
     aimSmooth.pos = aimSmooth.pos:Lerp(targetPos, alpha)
     return aimSmooth.pos
 end
@@ -790,7 +790,7 @@ local function lookSmooth(cam, tp, dt)
     if dir.Magnitude < 0.1 then return end
     local desired = CFrame.lookAt(Vector3.zero, dir)
     local cur = cam.CFrame.Rotation
-    local alpha = math.clamp(dt * S.camSmooth, 0.5, 0.995)
+    local alpha = math.clamp(dt * S.camSmooth, 0.5, 0.999)
     cam.CFrame = CFrame.new(cpos) * cur:Lerp(desired, alpha)
 end
 
@@ -806,7 +806,7 @@ local function fcSmooth(tp, dt)
     if dir.Magnitude < 0.1 then return end
     local desired = CFrame.lookAt(Vector3.zero, dir)
     local cur = r.CFrame.Rotation
-    local alpha = math.clamp(dt * S.rootSmooth, 0.4, 0.95)
+    local alpha = math.clamp(dt * S.rootSmooth, 0.4, 0.999)
     r.CFrame = CFrame.new(p) * cur:Lerp(desired, alpha)
 end
 
@@ -1167,6 +1167,8 @@ end
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD or not ENABLED then return end
     if not ACTIVE then return end
+    tryFire()
+    tryFire()
     tryFire()
     tryFire()
 end))
