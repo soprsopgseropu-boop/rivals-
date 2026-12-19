@@ -71,14 +71,14 @@ local startEnum
 if EL then pcall(function() startEnum = EL:ToEnum("StartShooting") end) end
 
 local S = {
-    range = math.huge,
-    fireCooldown = 0.001,
+    range = 1000,
+    fireCooldown = 0.05,
     ignoreTeam = true,
     katanaRange = 100,
     enterMeleeDist = 55,
     exitMeleeDist = 85,
     nearKatanaBlock = 50,
-    enemySpeedSkip = 150,
+    enemySpeedSkip = 300,
     camSmooth = 800,
     rootSmooth = 800,
     aimPosSmooth = 400,
@@ -86,7 +86,7 @@ local S = {
     headRescanInterval = 0.025,
     wallClearance = 1.5,
     closeRangeSkipAllChecks = 2.0,
-    meleeAimDelay = 0.3,
+    meleeAimDelay = 0.1,
     forceMeleeCooldown = 0.2,
     switchCooldown = 0.8,
     leadTime = 0.08,
@@ -139,28 +139,14 @@ end
 local multiOrigins = {}
 local function getMultiOrigins()
     table.clear(multiOrigins)
-    local char = lp.Character
-    if not char then return multiOrigins end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    local head = char:FindFirstChild("Head")
-    local cam = Workspace.CurrentCamera
+    local root = rt()
     if root then
-        multiOrigins[#multiOrigins + 1] = root.Position + Vector3.new(0, 1.0, 0)
-        multiOrigins[#multiOrigins + 1] = root.Position
+        multiOrigins[1] = root.Position + Vector3.new(0, 1.0, 0)
     end
-    if head then multiOrigins[#multiOrigins + 1] = head.Position end
-    if cam then multiOrigins[#multiOrigins + 1] = cam.CFrame.Position end
     return multiOrigins
 end
 
 local function isSpawnPart(inst)
-    if not inst then return false end
-    if inst:IsA("SpawnLocation") then return true end
-    local p = inst.Parent
-    while p do
-        if p:IsA("SpawnLocation") then return true end
-        p = p.Parent
-    end
     return false
 end
 
@@ -171,7 +157,6 @@ local function strictRayVisible(origin, pos, targetChar)
     local res = Workspace:Raycast(origin, dv, rq)
     if not res then return false end
     local inst = res.Instance
-    if isSpawnPart(inst) then return true end
     return inst == targetChar or inst:IsDescendantOf(targetChar)
 end
 
@@ -182,7 +167,6 @@ local function hasWallClearance(origin, pos, targetChar)
     rebuildWallFilter()
     local res = Workspace:Raycast(origin, dv, wallParams)
     if not res then return true end
-    if isSpawnPart(res.Instance) then return true end
     if res.Distance < dist - S.wallClearance then return false end
     return true
 end
@@ -792,10 +776,9 @@ end
 
 local aimSmooth = {pos = nil, t = nil}
 local function smoothAimPos(t, targetPos, dt)
-    if not aimSmooth.pos or aimSmooth.t ~= t then aimSmooth.pos = targetPos aimSmooth.t = t return targetPos end
-    local alpha = math.clamp(dt * S.aimPosSmooth, 0.5, 0.999)
-    aimSmooth.pos = aimSmooth.pos:Lerp(targetPos, alpha)
-    return aimSmooth.pos
+    aimSmooth.pos = targetPos
+    aimSmooth.t = t
+    return targetPos
 end
 local function resetAimSmooth() aimSmooth.pos = nil aimSmooth.t = nil end
 
@@ -813,12 +796,8 @@ end
 local function lookSmooth(cam, tp, dt)
     if not cam or not tp then return end
     local cpos = cam.CFrame.Position
-    local dir = tp - cpos
-    if dir.Magnitude < 0.1 then return end
-    local desired = CFrame.lookAt(Vector3.zero, dir)
-    local cur = cam.CFrame.Rotation
-    local alpha = math.clamp(dt * S.camSmooth, 0.5, 0.999)
-    cam.CFrame = CFrame.new(cpos) * cur:Lerp(desired, alpha)
+    if (tp - cpos).Magnitude < 0.1 then return end
+    cam.CFrame = CFrame.lookAt(cpos, tp)
 end
 
 local function fcSmooth(tp, dt)
@@ -826,15 +805,10 @@ local function fcSmooth(tp, dt)
     if not (r and h) then return end
     if h.AutoRotate then h.AutoRotate = false end
     if not X.lk then X.lk = true X.sa = h.AutoRotate end
-    local st = h:GetState()
-    if st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall then return end
     local p = r.Position
-    local dir = Vector3.new(tp.X - p.X, 0, tp.Z - p.Z)
-    if dir.Magnitude < 0.1 then return end
-    local desired = CFrame.lookAt(Vector3.zero, dir)
-    local cur = r.CFrame.Rotation
-    local alpha = math.clamp(dt * S.rootSmooth, 0.4, 0.999)
-    r.CFrame = CFrame.new(p) * cur:Lerp(desired, alpha)
+    local f = Vector3.new(tp.X, p.Y, tp.Z)
+    if (f - p).Magnitude < 0.1 then return end
+    r.CFrame = CFrame.lookAt(p, f)
 end
 
 local function rel()
@@ -1161,10 +1135,10 @@ local function tryFire()
     if distToEnemy < 2.5 then return end
 
     local predictedPos = getLeadPosition(t, curPos)
-    if isVisibleAnyOrigin(predictedPos, t.Character, origins) then
+    if strictRayVisible(fireOrigin, predictedPos, t.Character) and hasWallClearance(fireOrigin, predictedPos, t.Character) then
         curPos = predictedPos
     else
-        if not isVisibleAnyOrigin(curPos, t.Character, origins) then
+        if not (strictRayVisible(fireOrigin, curPos, t.Character) and hasWallClearance(fireOrigin, curPos, t.Character)) then
             rageLastFire = tick() + 0.01
             return
         end
@@ -1189,9 +1163,6 @@ end
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD or not ENABLED then return end
     if not ACTIVE then return end
-    tryFire()
-    tryFire()
-    tryFire()
     tryFire()
 end))
 
