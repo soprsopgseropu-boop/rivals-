@@ -90,7 +90,7 @@ local S = {
     forceMeleeCooldown = 0.2,
     switchCooldown = 0.15,
     leadTime = 0.08,
-    fovDotThreshold = 0.65,
+    leadMinSpeed = 5,
     edgeExtend = 0.35,
 }
 
@@ -182,16 +182,6 @@ local function isVisibleAnyOrigin(pos, targetChar, origins)
         end
     end
     return best, bestDist
-end
-
-local function isInPlayerView(pos)
-    local cam = Workspace.CurrentCamera
-    if not cam then return false end
-    local camPos = cam.CFrame.Position
-    local dir = pos - camPos
-    if dir.Magnitude < 0.1 then return false end
-    local dot = cam.CFrame.LookVector:Dot(dir.Unit)
-    return dot > S.fovDotThreshold
 end
 
 local function clampToHeadBounds(pos, head)
@@ -830,7 +820,7 @@ end
 local function lookSmooth(cam, tp, dt)
     if not cam or not tp then return end
     local cpos = cam.CFrame.Position
-    if (tp - cpos).Magnitude < 0.1 then return end
+    if (tp - cpos).Magnitude < 0.01 then return end
     cam.CFrame = CFrame.lookAt(cpos, tp)
 end
 
@@ -869,6 +859,7 @@ local function getLeadPosition(t, basePos)
     if not t then return basePos end
     local st = enemyState[t]
     if not st or not st.vel then return basePos end
+    if st.vel.Magnitude < S.leadMinSpeed then return basePos end
     return basePos + st.vel * S.leadTime
 end
 
@@ -1177,18 +1168,6 @@ local function tryFire()
                 rageLastFire = tick() + 0.01
                 return
             end
-        end
-    end
-
-    if not isInPlayerView(curPos) then
-        local edge, epart, eisHead = getEdgeAimPoint(t.Character, origins)
-        if edge and isInPlayerView(edge) then
-            curPos = edge
-            curPart = epart
-            isHead = eisHead
-        else
-            X.aimPos = curPos
-            return
         end
     end
 
