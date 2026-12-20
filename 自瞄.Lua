@@ -70,7 +70,12 @@ local Settings={
     AimIgnoreTeam=true,
     AimRange=1500,
     RagebotEnabled=true,
-    RagebotCooldown=0.03,
+    RagebotCooldown=0,
+    FireCallsPerFrame=3,
+    HeightComp=0.35,
+    HeightCompMax=0.42,
+    FallbackBody=0.5,
+    HeadCacheTTL=0.04,
 }
 
 local X={
@@ -80,17 +85,14 @@ local X={
     rq=RaycastParams.new(),
     co=false,ct=nil,
     lk=false,sa=true,
-    dirs360={},
-    Lock={player=nil,pos=nil},
+    Lock={player=nil,pos=nil,lastSeen=0,isBody=false,lastBodyTime=0},
+    specialCache=setmetatable({},{__mode="k"}),
+    headCache=setmetatable({},{__mode="k"}),
+    bodyCache=setmetatable({},{__mode="k"}),
 }
 
 X.rq.FilterType=Enum.RaycastFilterType.Exclude
 X.rq.RespectCanCollide=false
-
-for i=1,12 do
-    local a=(i-1)*math.pi/6
-    table.insert(X.dirs360,Vector3.new(math.cos(a),0,math.sin(a)))
-end
 
 local function hm() local c=lp.Character return c and c:FindFirstChildOfClass("Humanoid") end
 local function rt() local c=lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
@@ -102,6 +104,42 @@ local function alv(c)
         h.Died:Connect(function() X.dead[c]=true end)
     end
     return not X.dead[c] and h.Health>.001 and h:GetState()~=Enum.HumanoidStateType.Dead and c:IsDescendantOf(Workspace)
+end
+
+local function looksSpecialName(n)
+    if not n then return false end
+    local s=n:lower()
+    if s:find("katana",1,true) then return true end
+    if s:find("riot",1,true) then return true end
+    if s:find("shield",1,true) then return true end
+    return false
+end
+
+local function enemyHasSpecial(p)
+    if not p then return false end
+    local cached=X.specialCache[p]
+    if cached and tick()-cached[2]<0.2 then return cached[1] end
+    local result=false
+    if FighterController then
+        local objs=FighterController.Objects
+        if type(objs)=="table" then
+            for _,fighter in pairs(objs) do
+                if fighter and fighter.Player==p then
+                    local eq=fighter.EquippedItem
+                    if eq then
+                        local cls=(eq.Info and eq.Info.Class) or eq.Class or ""
+                        local name=((eq.Info and eq.Info.Name) or eq.Name or ""):lower()
+                        if cls=="Melee" and (name:find("katana",1,true) or name:find("riot",1,true) or name:find("shield",1,true)) then
+                            result=true
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
+    X.specialCache[p]={result,tick()}
+    return result
 end
 
 local function tid(p)
@@ -147,18 +185,6 @@ local function ok(p,m)
     return true
 end
 
-local function hitsTarget(origin,pos,targetChar)
-    local dv=pos-origin
-    local l=dv.Magnitude
-    if l<0.5 then return true end
-    X.rq.FilterDescendantsInstances=lp.Character and {lp.Character} or {}
-    local res=Workspace:Raycast(origin,dv.Unit*l,X.rq)
-    if not res then return false end
-    local inst=res.Instance
-    if not inst then return false end
-    return inst==targetChar or inst:IsDescendantOf(targetChar)
-end
-
 local function getOrigins()
     local char=lp.Character
     local o={}
@@ -167,72 +193,109 @@ local function getOrigins()
     local root=char:FindFirstChild("HumanoidRootPart")
     if head then table.insert(o,head.Position) end
     if root then
-        local base=root.Position+Vector3.new(0,1.5,0)
-        local right=root.CFrame.RightVector
-        local look=root.CFrame.LookVector
-        table.insert(o,base)
-        table.insert(o,base+right*0.6)
-        table.insert(o,base-right*0.6)
-        table.insert(o,base+look*0.5)
+        table.insert(o,root.Position+Vector3.new(0,1.5,0))
     end
     return o
 end
 
--- 头部多點：真實頭位置優先、滑鏟時頭高度會變、邊緣取樣
-local function getHeadPoints(head)
-    local hp=head.Position
-    local sz=head.Size
-    local pts={}
-    table.insert(pts, hp)                                        -- 中心
-    table.insert(pts, hp+Vector3.new(0, sz.Y*0.35, 0))           -- 上中
-    table.insert(pts, hp+Vector3.new(0, -sz.Y*0.35, 0))          -- 下中
-    table.insert(pts, hp+Vector3.new(0, sz.Y*0.5-0.05, 0))       -- 頂
-    table.insert(pts, hp+Vector3.new(0, -sz.Y*0.5+0.05, 0))      -- 底
-    local hx=sz.X*0.5-0.05
-    local hz=sz.Z*0.5-0.05
-    for i=1,12 do
-        local d=X.dirs360[i]
-        table.insert(pts, hp+Vector3.new(d.X*hx, 0, d.Z*hz))     -- 水平 12 方向邊緣
-    end
-    for i=1,12 do
-        local d=X.dirs360[i]
-        table.insert(pts, hp+Vector3.new(d.X*hx, sz.Y*0.3, d.Z*hz))   -- 上半邊緣
-        table.insert(pts, hp+Vector3.new(d.X*hx, -sz.Y*0.3, d.Z*hz))  -- 下半邊緣
-    end
-    return pts
+local function hitsTargetStrict(origin,pos,targetChar)
+    local dv=pos-origin
+    if dv.Magnitude<0.5 then return true end
+    X.rq.FilterDescendantsInstances=lp.Character and {lp.Character} or {}
+    local res=Workspace:Raycast(origin,dv,X.rq)
+    if not res then return false end
+    local inst=res.Instance
+    if not inst then return false end
+    return inst==targetChar or inst:IsDescendantOf(targetChar)
 end
 
--- 按順序：中心 → 上下 → 邊緣。回傳第一個可見
-local function headBestPoint(char,head,origins)
+local function getHeightOffset(head)
+    local yOff=0
+    local myHead=lp.Character and lp.Character:FindFirstChild("Head")
+    if myHead then
+        local dy=head.Position.Y-myHead.Position.Y
+        if dy>0.15 then
+            yOff=math.min(head.Size.Y*Settings.HeightCompMax, dy*Settings.HeightComp)
+        end
+    end
+    return yOff
+end
+
+-- 少量關鍵頭點：中心、補償、上、下、左右前後、四斜角
+local function headPoint(char,head,origins)
     if not head or not head:IsA("BasePart") then return nil end
-    local pts=getHeadPoints(head)
-    for _,p in ipairs(pts) do
+    local hp=head.Position
+    local sz=head.Size
+    local yOff=getHeightOffset(head)
+    local hx=sz.X*0.42
+    local hy=sz.Y*0.35
+    local hz=sz.Z*0.42
+
+    -- 依序：補償中心 → 中心 → 上 → 下 → 左右 → 前後 → 斜角
+    local cands={
+        hp+Vector3.new(0,yOff,0),
+        hp,
+        hp+Vector3.new(0,hy,0),
+        hp+Vector3.new(0,-hy,0),
+        hp+Vector3.new(hx,0,0),
+        hp+Vector3.new(-hx,0,0),
+        hp+Vector3.new(0,0,hz),
+        hp+Vector3.new(0,0,-hz),
+        hp+Vector3.new(hx,hy,0),
+        hp+Vector3.new(-hx,hy,0),
+        hp+Vector3.new(hx,-hy,0),
+        hp+Vector3.new(-hx,-hy,0),
+        hp+Vector3.new(0,hy,hz),
+        hp+Vector3.new(0,hy,-hz),
+    }
+    for _,p in ipairs(cands) do
         for _,o in ipairs(origins) do
-            if hitsTarget(o,p,char) then return p,head end
+            if hitsTargetStrict(o,p,char) then return p,head end
         end
     end
     return nil
 end
 
-local function bodyBestPoint(char,origins)
+local function bodyPoint(char,origins)
     local order={"UpperTorso","LowerTorso","Torso","LeftUpperArm","RightUpperArm","Left Arm","Right Arm","LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","HumanoidRootPart"}
     for _,name in ipairs(order) do
         local part=char:FindFirstChild(name)
         if part and part:IsA("BasePart") then
             for _,o in ipairs(origins) do
-                if hitsTarget(o,part.Position,char) then return part.Position,part end
+                if hitsTargetStrict(o,part.Position,char) then return part.Position,part end
             end
         end
     end
     return nil
 end
 
-local function bestPointForChar(char,origins)
+-- 快取頭/身點，TTL 內重複使用
+local function cachedHeadPoint(char,origins)
+    local c=X.headCache[char]
+    local now=tick()
+    if c and now-c[2]<Settings.HeadCacheTTL then return c[1],c[3] end
     local head=char:FindFirstChild("Head")
-    local p,part=headBestPoint(char,head,origins)
+    local p,part=headPoint(char,head,origins)
+    X.headCache[char]={p,now,part}
+    return p,part
+end
+
+local function cachedBodyPoint(char,origins)
+    local c=X.bodyCache[char]
+    local now=tick()
+    if c and now-c[2]<Settings.HeadCacheTTL then return c[1],c[3] end
+    local p,part=bodyPoint(char,origins)
+    X.bodyCache[char]={p,now,part}
+    return p,part
+end
+
+local function bestPointForChar(char,origins,allowBody)
+    local p,part=cachedHeadPoint(char,origins)
     if p then return p,true end
-    local bp,bpart=bodyBestPoint(char,origins)
-    if bp then return bp,false end
+    if allowBody then
+        local bp,bpart=cachedBodyPoint(char,origins)
+        if bp then return bp,false end
+    end
     return nil,false
 end
 
@@ -241,21 +304,25 @@ local function pickTarget(origins)
     local myRoot=rt()
     if not myRoot then return nil end
     local best,bd=nil,math.huge
+    local bestHeadOnly,bhd=nil,math.huge
     for _,p in ipairs(Players:GetPlayers()) do
         if p~=lp and ok(p,m) then
             local char=p.Character
             local root=char and char:FindFirstChild("HumanoidRootPart")
             if root then
-                local hp,isHead=bestPointForChar(char,origins)
+                local hp,isHead=bestPointForChar(char,origins,true)
                 if hp then
                     local d=(root.Position-myRoot.Position).Magnitude
                     local score=d
+                    if enemyHasSpecial(p) then score=score+10000 end
                     if not isHead then score=score+5000 end
                     if score<bd then best,bd=p,score end
+                    if isHead and d<bhd then bestHeadOnly,bhd=p,d end
                 end
             end
         end
     end
+    if bestHeadOnly then return bestHeadOnly end
     return best
 end
 
@@ -270,7 +337,6 @@ local function cown(on)
     end
 end
 
--- 直接強鎖：不平滑
 local function lookLock(cam,tp)
     if not cam or not tp then return end
     local cpos=cam.CFrame.Position
@@ -296,44 +362,68 @@ local function rel()
     if h then h.AutoRotate=X.sa end
 end
 
--- 每幀重算、直鎖、不打空槍
 local function updateAim(dt)
     local cam=Workspace.CurrentCamera
     local origins=getOrigins()
     if #origins==0 then
-        X.Lock.player=nil X.Lock.pos=nil
+        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0 X.Lock.isBody=false
         rel() cown(false)
         return
     end
     local myChar=lp.Character
     if not myChar or not alv(myChar) then
-        X.Lock.player=nil X.Lock.pos=nil
+        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0 X.Lock.isBody=false
         rel() cown(false)
         return
     end
     local L=X.Lock
+    local now=tick()
     local t=L.player
-    if t and (not t.Character or not alv(t.Character)) then t=nil end
-    if t and not ok(t,tid(lp)) then t=nil end
-    if not t then
-        t=pickTarget(origins)
+
+    local allowBody=not L.isBody or (now-L.lastBodyTime)<Settings.FallbackBody
+
+    local currentPoint=nil
+    local isBody=false
+    if t and t.Character and alv(t.Character) and ok(t,tid(lp)) then
+        local hp,ih=bestPointForChar(t.Character,origins,allowBody)
+        if hp then
+            currentPoint=hp
+            isBody=not ih
+            L.lastSeen=now
+        end
+    else
+        t=nil
+    end
+
+    if not currentPoint then
+        local nt=pickTarget(origins)
+        if not nt then
+            L.player=nil L.pos=nil L.lastSeen=0 L.isBody=false
+            rel() cown(false)
+            return
+        end
+        t=nt
         L.player=t
-        L.pos=nil
+        local hp,ih=bestPointForChar(t.Character,origins,true)
+        if not hp then
+            rel() cown(false)
+            return
+        end
+        currentPoint=hp
+        isBody=not ih
+        L.lastSeen=now
     end
-    if not t or not t.Character then
-        rel() cown(false)
-        return
+
+    if isBody then
+        if not L.isBody then L.isBody=true L.lastBodyTime=now end
+    else
+        L.isBody=false
     end
-    local char=t.Character
-    local hp,isHead=bestPointForChar(char,origins)
-    if not hp then
-        rel() cown(false)
-        return
-    end
-    L.pos=hp
+
+    L.pos=currentPoint
     cown(true)
-    lookLock(cam,hp)
-    fcLock(hp)
+    lookLock(cam,currentPoint)
+    fcLock(currentPoint)
 end
 
 local rageLastFire=0
@@ -352,7 +442,9 @@ local function RagebotFire()
     if not myRoot then return end
     local origins=getOrigins()
     if #origins==0 then return end
-    local hp=bestPointForChar(char,origins)
+    local now=tick()
+    local allowBody=not X.Lock.isBody or (now-X.Lock.lastBodyTime)<Settings.FallbackBody
+    local hp,ih=bestPointForChar(char,origins,allowBody)
     if not hp then return end
     rageLastFire=tick()
     local originPos=myRoot.Position+Vector3.new(0,1,0)
@@ -384,12 +476,18 @@ RunService:BindToRenderStep("AimView",Enum.RenderPriority.Camera.Value-1,functio
 end)
 
 RunService.Heartbeat:Connect(function()
-    if Settings.Aim then RagebotFire() end
+    if Settings.Aim then
+        for i=1,Settings.FireCallsPerFrame do
+            RagebotFire()
+        end
+    end
 end)
 
 lp.CharacterAdded:Connect(function()
     X.Lock.player=nil
     X.Lock.pos=nil
+    X.Lock.lastSeen=0
+    X.Lock.isBody=false
     rel() cown(false)
 end)
 
@@ -415,6 +513,8 @@ box.MouseButton1Click:Connect(function()
         rel() cown(false)
         X.Lock.player=nil
         X.Lock.pos=nil
+        X.Lock.lastSeen=0
+        X.Lock.isBody=false
     end
     refreshBox()
 end)
