@@ -1,4 +1,4 @@
--- PrecisionAim (complete fixed)
+-- PrecisionAim (fixed v2)
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
@@ -82,7 +82,7 @@ local S = {
     ignoreForceField = false,
     enemySpeedSkip = 400,
     pickInterval = 0.12,
-    headRescanInterval = 0.02,
+    headRescanInterval = 0.05,
     wallClearance = 1.5,
     closeRangeSkipAllChecks = 1.2,
     meleeAimDelay = 0.05,
@@ -90,10 +90,13 @@ local S = {
     leadTimeMin = 0.02,
     leadTimeMax = 0.25,
     leadTimePerDist = 0.0002,
+    leadStaticSpeed = 15,
     edgeExtend = 0.35,
     reloadPause = 0.9,
     minEngageDist = 1.5,
-    velSmooth = 0.5,
+    velSmooth = 0.35,
+    camLerpRate = 30,
+    rootLerpRate = 22,
     scoreDistWeight = 0.5,
     scoreVisibleBonus = 500,
     scoreShieldPenalty = 60,
@@ -804,14 +807,16 @@ local function cown(on)
     end
 end
 
-local function lookDirect(cam, tp)
+local function lookSmooth(cam, tp, dt)
     if not cam or not tp then return end
     local cpos = cam.CFrame.Position
     if (tp - cpos).Magnitude < 0.01 then return end
-    cam.CFrame = CFrame.lookAt(cpos, tp)
+    local desired = CFrame.lookAt(cpos, tp)
+    local alpha = 1 - math.exp(-S.camLerpRate * (dt or 0.016))
+    cam.CFrame = cam.CFrame:Lerp(desired, math.clamp(alpha, 0, 1))
 end
 
-local function fcDirect(tp)
+local function fcSmooth(tp, dt)
     local r, h = rt(), hm()
     if not (r and h) then return end
     if not X.lk then
@@ -822,7 +827,10 @@ local function fcDirect(tp)
     local p = r.Position
     local f = Vector3.new(tp.X, p.Y, tp.Z)
     if (f - p).Magnitude < 0.1 then return end
-    r.CFrame = CFrame.lookAt(p, f)
+    local desired = CFrame.lookAt(p, f)
+    local alpha = 1 - math.exp(-S.rootLerpRate * (dt or 0.016))
+    r.CFrame = r.CFrame:Lerp(desired, math.clamp(alpha, 0, 1))
+    r.AssemblyAngularVelocity = Vector3.zero
 end
 
 local function rel()
@@ -851,7 +859,7 @@ local function getLeadPosition(t, basePos)
     if not t then return basePos end
     local st = enemyState[t]
     if not st or not st.vel then return basePos end
-    if st.vel.Magnitude < 5 then return basePos end
+    if st.speed and st.speed < S.leadStaticSpeed then return basePos end
     local myRoot = rt()
     if not myRoot then return basePos end
     local dist = (basePos - myRoot.Position).Magnitude
@@ -900,10 +908,14 @@ local function updateAim(dt)
             local hp, hpart, hkind, horigin = getHeadOnlyAimPoint(t.Character, origins)
             if hp then pos, part, isHead, kind, origin = hp, hpart, true, hkind, horigin end
         else
-            pos, part, isHead, kind, origin = getBestRealAimPoint(t.Character, origins)
-            if not pos then
-                local hp, hpart, hkind, horigin = getHeadOnlyAimPoint(t.Character, origins)
-                if hp then pos, part, isHead, kind, origin = hp, hpart, true, hkind, horigin end
+            if aimCache.plr == t and aimCache.pos and now - aimCache.t < S.headRescanInterval then
+                pos, part, isHead, origin = aimCache.pos, aimCache.part, aimCache.isHead, aimCache.origin
+            else
+                pos, part, isHead, kind, origin = getBestRealAimPoint(t.Character, origins)
+                if not pos then
+                    local hp, hpart, hkind, horigin = getHeadOnlyAimPoint(t.Character, origins)
+                    if hp then pos, part, isHead, kind, origin = hp, hpart, true, hkind, horigin end
+                end
             end
         end
     end
@@ -932,8 +944,8 @@ local function updateAim(dt)
         X.aimPos = leadPos
         cacheAim(t, pos, part, isHead, origin)
         cown(true)
-        lookDirect(cam, leadPos)
-        fcDirect(leadPos)
+        lookSmooth(cam, leadPos, dt)
+        fcSmooth(leadPos, dt)
         return
     end
 
@@ -1005,7 +1017,6 @@ addConn(RunService.Heartbeat:Connect(function()
 
     local hasKatana = enemyHasKatana(t)
     local hasShield = enemyHasShield(t)
-    local curClass = cur and ((cur.Info and cur.Info.Class) or cur.Class)
 
     if hasKatana then
         if not isMeleeWeapon(cur) and not isThrowableWeapon(cur) then
@@ -1066,10 +1077,8 @@ local function tryFire()
     local origins = getMultiOrigins()
     if #origins == 0 then return end
 
-    local fireOrigin = myRoot.Position + Vector3.new(0, 1.0, 0)
-
     local t = X.target
-    local curPos, curPart, isHead = nil, nil, nil
+    local curPos, curPart, isHead, curOrigin = nil, nil, nil, nil
     local now = tick()
 
     if t and t.Character and alv(t.Character) then
@@ -1078,29 +1087,30 @@ local function tryFire()
             rageLastFire = tick() + 0.05
             return
         end
-        if aimCache.plr == t and aimCache.pos and now - aimCache.t < 0.05 then
-            curPos, curPart, isHead = aimCache.pos, aimCache.part, aimCache.isHead
+        if aimCache.plr == t and aimCache.pos and now - aimCache.t < 0.1 then
+            curPos, curPart, isHead, curOrigin = aimCache.pos, aimCache.part, aimCache.isHead, aimCache.origin
         else
             local shielded = isTargetShielded(t)
             if shielded then
-                local hp, hpart = getHeadOnlyAimPoint(t.Character, origins)
-                if hp then curPos, curPart, isHead = hp, hpart, true end
+                local hp, hpart, hkind, horigin = getHeadOnlyAimPoint(t.Character, origins)
+                if hp then curPos, curPart, isHead, curOrigin = hp, hpart, true, horigin end
             else
-                curPos, curPart, isHead = getBestRealAimPoint(t.Character, origins)
-                if not curPos then
-                    local hp, hpart = getHeadOnlyAimPoint(t.Character, origins)
-                    if hp then curPos, curPart, isHead = hp, hpart, true end
+                local p, part, ih, kind, origin = getBestRealAimPoint(t.Character, origins)
+                if p then curPos, curPart, isHead, curOrigin = p, part, ih, origin
+                else
+                    local hp, hpart, hkind, horigin = getHeadOnlyAimPoint(t.Character, origins)
+                    if hp then curPos, curPart, isHead, curOrigin = hp, hpart, true, horigin end
                 end
             end
-            if curPos then cacheAim(t, curPos, curPart, isHead, origins[1]) end
+            if curPos then cacheAim(t, curPos, curPart, isHead, curOrigin) end
         end
     end
 
     if not curPos then
         local nt, npos, npart, nhead, nkind, norigin = pickTarget(origins)
         if nt and npos then
-            t, curPos, curPart, isHead = nt, npos, npart, nhead
-            cacheAim(t, curPos, curPart, isHead, norigin)
+            t, curPos, curPart, isHead, curOrigin = nt, npos, npart, nhead, norigin
+            cacheAim(t, curPos, curPart, isHead, curOrigin)
         else
             return
         end
@@ -1146,15 +1156,25 @@ local function tryFire()
     end
 
     local predictedPos = getLeadPosition(t, curPos)
-    if strictRayVisible(fireOrigin, predictedPos, t.Character) and hasWallClearance(fireOrigin, predictedPos, t.Character) then
-        curPos = predictedPos
+    local usePos = curPos
+    local useOrigin = curOrigin
+
+    local visOrigin = isVisibleAnyOrigin(predictedPos, t.Character, origins)
+    if visOrigin then
+        usePos = predictedPos
+        useOrigin = visOrigin
     else
-        if not (strictRayVisible(fireOrigin, curPos, t.Character) and hasWallClearance(fireOrigin, curPos, t.Character)) then
-            local edge, epart, eisHead = getEdgeAimPoint(t.Character, origins)
-            if edge and strictRayVisible(fireOrigin, edge, t.Character) and hasWallClearance(fireOrigin, edge, t.Character) then
-                curPos = edge
+        visOrigin = isVisibleAnyOrigin(curPos, t.Character, origins)
+        if visOrigin then
+            useOrigin = visOrigin
+            usePos = curPos
+        else
+            local edge, epart, eisHead, eorigin = getEdgeAimPoint(t.Character, origins)
+            if edge then
+                usePos = edge
                 curPart = epart
                 isHead = eisHead
+                useOrigin = eorigin
             else
                 rageLastFire = tick() + 0.01
                 return
@@ -1162,15 +1182,17 @@ local function tryFire()
         end
     end
 
+    local fireOrigin = useOrigin or (myRoot.Position + Vector3.new(0, 1.0, 0))
+
     X.target = t
-    X.aimPos = curPos
+    X.aimPos = usePos
 
     rageLastFire = tick()
-    local aimCF = CFrame.lookAt(fireOrigin, curPos)
+    local aimCF = CFrame.lookAt(fireOrigin, usePos)
     local head = t.Character:FindFirstChild("Head")
-    local targetCF = head and head.CFrame or CFrame.new(curPos)
+    local targetCF = head and CFrame.lookAt(head.Position, usePos) or CFrame.new(usePos)
     local offset = Vector3.new((math.random() - 0.5) * 0.0005, (math.random() - 0.5) * 0.0005, (math.random() - 0.5) * 0.0005)
-    local aimedPos = curPos + offset
+    local aimedPos = usePos + offset
     local objSpace = targetCF:ToObjectSpace(CFrame.new(aimedPos))
     local camData = {[utf8.char(1)] = {[utf8.char(0)] = Util:EncodeCFrame(aimCF), [utf8.char(1)] = Util:EncodeCFrame(targetCF), [utf8.char(2)] = head or t.Character:FindFirstChild("HumanoidRootPart") or t.Character, [utf8.char(3)] = Util:EncodeCFrame(objSpace)}}
     pcall(function()
@@ -1241,14 +1263,14 @@ local function stopAim()
     refreshBox()
 end
 
+local dragging = false
+local dragMoved = false
+local dragStart, startPos
+
 box.MouseButton1Click:Connect(function()
     if dragMoved then dragMoved = false return end
     if ENABLED then stopAim() else startAim() end
 end)
-
-local dragging = false
-local dragMoved = false
-local dragStart, startPos
 
 holder.InputBegan:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
