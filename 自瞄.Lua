@@ -72,25 +72,24 @@ if EL then pcall(function() startEnum = EL:ToEnum("StartShooting") end) end
 
 local S = {
     range = 1000,
-    fireCooldown = 0.03,
+    fireCooldown = 0.02,
     ignoreTeam = true,
     pickInterval = 0.03,
     headRescanInterval = 0.03,
-    wallClearance = 0.3,
-    closeRangeSkipAllChecks = 2.0,
-    meleeAimDelay = 0.1,
-    switchCooldown = 0.2,
+    wallClearance = 0.05,
+    closeRangeSkipAllChecks = 3.0,
     safetySamples = 8,
     safetyMaxDist = 12.0,
-    safetyMinSafe = 0.5,
-    enemyStaticSpeed = 1.0,
-    staticFramesRequired = 3,
+    safetyMinSafe = 0.1,
+    enemyStaticSpeed = 3.0,
+    staticFramesRequired = 2,
     maxLeadDistance = 2.0,
     maxLeadUp = 0.3,
     leadTime = 0.06,
     leadMinSpeed = 8,
     cacheTTL = 0.1,
     edgeExtend = 0.35,
+    minFireDist = 1.0,
 }
 
 local conns = {}
@@ -179,7 +178,8 @@ local function strictRayVisible(origin, pos, targetChar)
     return inst == targetChar or inst:IsDescendantOf(targetChar)
 end
 
-local function hasWallClearance(origin, pos, targetChar)
+local function hasWallClearance(origin, pos, targetChar, skip)
+    if skip then return true end
     local dv = pos - origin
     local dist = dv.Magnitude
     if dist < S.closeRangeSkipAllChecks then return true end
@@ -190,12 +190,12 @@ local function hasWallClearance(origin, pos, targetChar)
     return true
 end
 
-local function isVisibleAnyOrigin(pos, targetChar, origins)
+local function isVisibleAnyOrigin(pos, targetChar, origins, skipWall)
     if not origins or #origins == 0 then return nil, math.huge end
     local best, bestDist = nil, math.huge
     for i = 1, #origins do
         local o = origins[i]
-        if strictRayVisible(o, pos, targetChar) and hasWallClearance(o, pos, targetChar) then
+        if strictRayVisible(o, pos, targetChar) and hasWallClearance(o, pos, targetChar, skipWall) then
             local d = (o - pos).Magnitude
             if d < bestDist then
                 best, bestDist = o, d
@@ -271,15 +271,15 @@ local function getHeadOffsetVec(head, kind)
     return head.CFrame:VectorToWorldSpace(off)
 end
 
-local function bestHeadPoint(char, head, origins)
+local function bestHeadPoint(char, head, origins, skipWall)
     if not head or not head:IsA("BasePart") then return nil end
     local bestPos, bestPart, bestKind, bestOrigin, bestSafety = nil, nil, nil, nil, -1
     for _, kind in ipairs(HEAD_KINDS) do
         local rawPos = head.Position + getHeadOffsetVec(head, kind)
         local pos = clampToHeadBoundsLocal(rawPos, head)
-        local origin = isVisibleAnyOrigin(pos, char, origins)
+        local origin = isVisibleAnyOrigin(pos, char, origins, skipWall)
         if origin then
-            local safety = computeSafety(pos)
+            local safety = skipWall and 0 or computeSafety(pos)
             if safety > bestSafety then
                 bestSafety = safety
                 bestPos = pos
@@ -289,13 +289,13 @@ local function bestHeadPoint(char, head, origins)
             end
         end
     end
-    if bestPos and bestSafety >= S.safetyMinSafe then
+    if bestPos and (skipWall or bestSafety >= S.safetyMinSafe) then
         return bestPos, bestPart, bestKind, bestOrigin, bestSafety
     end
     return nil
 end
 
-local function bestBodyPoint(char, origins)
+local function bestBodyPoint(char, origins, skipWall)
     local bodyOrder = {
         "UpperTorso","LowerTorso","Torso",
         "LeftUpperArm","RightUpperArm","Left Arm","Right Arm",
@@ -313,9 +313,9 @@ local function bestBodyPoint(char, origins)
             end
         end
         if part and part:IsA("BasePart") then
-            local origin = isVisibleAnyOrigin(part.Position, char, origins)
+            local origin = isVisibleAnyOrigin(part.Position, char, origins, skipWall)
             if origin then
-                local safety = computeSafety(part.Position)
+                local safety = skipWall and 0 or computeSafety(part.Position)
                 if safety > bestSafety then
                     bestSafety = safety
                     bestPos = part.Position
@@ -326,34 +326,34 @@ local function bestBodyPoint(char, origins)
             end
         end
     end
-    if bestPos and bestSafety >= S.safetyMinSafe then
+    if bestPos and (skipWall or bestSafety >= S.safetyMinSafe) then
         return bestPos, bestPart, bestName, bestOrigin, bestSafety
     end
     return nil
 end
 
-local function getBestAimPoint(char, origins)
+local function getBestAimPoint(char, origins, skipWall)
     if not char or not origins then return nil end
     local head = char:FindFirstChild("Head") or char:FindFirstChild("head")
     if head and head:IsA("BasePart") then
-        local pos, part, kind, origin, safety = bestHeadPoint(char, head, origins)
+        local pos, part, kind, origin, safety = bestHeadPoint(char, head, origins, skipWall)
         if pos then return pos, part, true, kind, origin, safety end
     end
-    local bp, bpart, bname, borigin, bsafety = bestBodyPoint(char, origins)
+    local bp, bpart, bname, borigin, bsafety = bestBodyPoint(char, origins, skipWall)
     if bp then return bp, bpart, false, bname, borigin, bsafety end
     return nil
 end
 
-local function getHeadOnlyAimPoint(char, origins)
+local function getHeadOnlyAimPoint(char, origins, skipWall)
     local head = char:FindFirstChild("Head")
     if not head or not head:IsA("BasePart") then return nil end
     local bestPos, bestPart, bestKind, bestOrigin, bestSafety = nil, nil, nil, nil, -1
     for _, kind in ipairs(HEAD_KINDS) do
         local rawPos = head.Position + getHeadOffsetVec(head, kind)
         local pos = clampToHeadBoundsLocal(rawPos, head)
-        local origin = isVisibleAnyOrigin(pos, char, origins)
+        local origin = isVisibleAnyOrigin(pos, char, origins, skipWall)
         if origin then
-            local safety = computeSafety(pos)
+            local safety = skipWall and 0 or computeSafety(pos)
             if safety > bestSafety then
                 bestSafety = safety
                 bestPos = pos
@@ -364,6 +364,40 @@ local function getHeadOnlyAimPoint(char, origins)
         end
     end
     if bestPos then return bestPos, bestPart, bestKind, bestOrigin end
+    return nil
+end
+
+local function getEdgeAimPoint(char, origins)
+    local myRoot = rt()
+    if not myRoot then return nil end
+    local origin = multiOrigins[1]
+    if not origin then return nil end
+
+    local head = char:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        local toMe = (myRoot.Position - head.Position)
+        if toMe.Magnitude > 0.1 then
+            local dir = toMe.Unit
+            local edge = head.Position + dir * (head.Size.Magnitude * S.edgeExtend)
+            edge = clampToHeadBoundsLocal(edge, head)
+            if strictRayVisible(origin, edge, char) then
+                return edge, head, true
+            end
+        end
+    end
+
+    local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+    if torso and torso:IsA("BasePart") then
+        local toMe = (myRoot.Position - torso.Position)
+        if toMe.Magnitude > 0.1 then
+            local dir = toMe.Unit
+            local edge = torso.Position + dir * (torso.Size.Magnitude * S.edgeExtend)
+            if strictRayVisible(origin, edge, char) then
+                return edge, torso, false
+            end
+        end
+    end
+
     return nil
 end
 
@@ -541,17 +575,18 @@ local function updateEnemyState(plr)
         local dp = root.Position - st.lastPos
         local instSpeed = dp.Magnitude / dt
         st.smoothSpeed = st.smoothSpeed * 0.7 + instSpeed * 0.3
-        st.vel = st.smoothSpeed > S.enemyStaticSpeed and (dp / dt) or Vector3.zero
-        st.speed = st.smoothSpeed
         if st.smoothSpeed < S.enemyStaticSpeed then
             st.staticFrames = st.staticFrames + 1
             if st.staticFrames >= S.staticFramesRequired then
                 st.static = true
                 st.vel = Vector3.zero
+                st.speed = 0
             end
         else
             st.staticFrames = 0
             st.static = false
+            st.vel = dp / dt
+            st.speed = st.smoothSpeed
         end
     end
     st.lastPos = root.Position
@@ -612,7 +647,9 @@ local function pickTarget(origins)
             local root = char and char:FindFirstChild("HumanoidRootPart")
             if root then
                 if not enemyHasKatana(p) then
-                    local pos, part, isHead, kind, origin, safety = getBestAimPoint(char, origins)
+                    local st = enemyState[p]
+                    local skipWall = st and st.static or false
+                    local pos, part, isHead, kind, origin, safety = getBestAimPoint(char, origins, skipWall)
                     if pos and safety > bestSafety then
                         best = p
                         bestPos = pos
@@ -627,6 +664,15 @@ local function pickTarget(origins)
         end
     end
     if best then return best, bestPos, bestPart, bestHead, bestKind, bestOrigin end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= lp and ok(p, m) then
+            local char = p.Character
+            if char and alv(char) then
+                local edge, part, isHead = getEdgeAimPoint(char, origins)
+                if edge then return p, edge, part, isHead, "edge", origins[1] end
+            end
+        end
+    end
     return nil
 end
 
@@ -720,7 +766,9 @@ local function updateAim(dt)
         if enemyHasKatana(t) then
             t = nil
         else
-            pos, part, isHead, kind = getBestAimPoint(t.Character, origins)
+            local st = enemyState[t]
+            local skipWall = st and st.static or false
+            pos, part, isHead, kind = getBestAimPoint(t.Character, origins, skipWall)
         end
     end
 
@@ -735,7 +783,9 @@ local function updateAim(dt)
 
     if t and now - X.lastHeadScan >= S.headRescanInterval then
         X.lastHeadScan = now
-        local hp, hpart, hkind = getHeadOnlyAimPoint(t.Character, origins)
+        local st = enemyState[t]
+        local skipWall = st and st.static or false
+        local hp, hpart, hkind = getHeadOnlyAimPoint(t.Character, origins, skipWall)
         if hp then pos, part, isHead, kind = hp, hpart, true, hkind end
     end
 
@@ -758,9 +808,6 @@ local function updateActiveState()
         ACTIVE = false
         return
     end
-    local lf = FighterController and FighterController.LocalFighter
-    local cur = lf and lf.EquippedItem
-    local curClass = cur and ((cur.Info and cur.Info.Class) or cur.Class)
     ACTIVE = true
 end
 
@@ -799,15 +846,20 @@ local function tryFire()
 
     local t = X.target
     local curPos, curPart, isHead = nil, nil, nil
+    local skipWall = false
     if t and t.Character and alv(t.Character) then
+        local est = enemyState[t]
+        skipWall = est and est.static or false
         if enemyHasKatana(t) then t = nil else
-            curPos, curPart, isHead = getBestAimPoint(t.Character, origins)
+            curPos, curPart, isHead = getBestAimPoint(t.Character, origins, skipWall)
         end
     end
     if not curPos then
         local nt, npos, npart, nhead = pickTarget(origins)
         if nt and npos then
             t, curPos, curPart, isHead = nt, npos, npart, nhead
+            local est = enemyState[t]
+            skipWall = est and est.static or false
         else
             return
         end
@@ -816,16 +868,38 @@ local function tryFire()
 
     local enemyRoot = t.Character:FindFirstChild("HumanoidRootPart")
     local distToEnemy = enemyRoot and (enemyRoot.Position - myRoot.Position).Magnitude or 9999
-    if distToEnemy < 2.5 then return end
+    local minDist = skipWall and 0.5 or S.minFireDist
+    if distToEnemy < minDist then return end
 
     local finalPos = getLeadPosition(t, curPos)
 
-    if not (strictRayVisible(fireOrigin, finalPos, t.Character) and hasWallClearance(fireOrigin, finalPos, t.Character)) then
-        if strictRayVisible(fireOrigin, curPos, t.Character) and hasWallClearance(fireOrigin, curPos, t.Character) then
-            finalPos = curPos
-        else
-            rageLastFire = tick() + 0.01
-            return
+    if not skipWall then
+        if not (strictRayVisible(fireOrigin, finalPos, t.Character) and hasWallClearance(fireOrigin, finalPos, t.Character)) then
+            if strictRayVisible(fireOrigin, curPos, t.Character) and hasWallClearance(fireOrigin, curPos, t.Character) then
+                finalPos = curPos
+            else
+                local edge, epart, eisHead = getEdgeAimPoint(t.Character, origins)
+                if edge then
+                    finalPos = edge
+                else
+                    rageLastFire = tick() + 0.005
+                    return
+                end
+            end
+        end
+    else
+        if not strictRayVisible(fireOrigin, finalPos, t.Character) then
+            if strictRayVisible(fireOrigin, curPos, t.Character) then
+                finalPos = curPos
+            else
+                local edge, epart, eisHead = getEdgeAimPoint(t.Character, origins)
+                if edge then
+                    finalPos = edge
+                else
+                    rageLastFire = tick() + 0.005
+                    return
+                end
+            end
         end
     end
 
@@ -851,6 +925,7 @@ end
 
 addConn(RunService.Heartbeat:Connect(function()
     if AIM_DEAD or not ENABLED then return end
+    tryFire()
     tryFire()
 end))
 
