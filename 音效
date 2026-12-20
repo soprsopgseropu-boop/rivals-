@@ -1,0 +1,295 @@
+local Players=game:GetService("Players")
+local U=game:GetService("UserInputService")
+local RunService=game:GetService("RunService")
+local TS=game:GetService("TweenService")
+local Debris=game:GetService("Debris")
+local CoreGui=game:GetService("CoreGui")
+local Workspace=game:GetService("Workspace")
+local SoundService=game:GetService("SoundService")
+local lp=Players.LocalPlayer
+local PlayerGui=lp:WaitForChild("PlayerGui")
+
+local Settings={
+    HitNotifs=false,
+    NotifDuration=3,
+    HitSounds=false,
+    SelectedHitSound="锈病爆头",
+    HitSoundVolume=50,
+    KillSounds=false,
+    SelectedKillSound="锈病爆头",
+    KillSoundVolume=50,
+    SoundName="",
+    SoundID="",
+}
+
+local Sounds={
+    ["锈病爆头"]="rbxassetid://5043539486",
+    ["CS爆头"]="rbxassetid://5764885315",
+    ["我的世界"]="rbxassetid://5869422451",
+    ["堡垒之夜"]="rbxassetid://130791043",
+    ["放屁"]="rbxassetid://130833677",
+    ["那搭那he"]="rbxassetid://135097031120155",
+    ["雜魚（慎用）"]="rbxassetid://85561334306132",
+}
+local CustomSounds={}
+
+local SoundPool={}
+local POOL_SIZE=6
+
+local function ensurePool(sid)
+    local pool=SoundPool[sid]
+    if pool then return pool end
+    pool={}
+    for i=1,POOL_SIZE do
+        local s=Instance.new("Sound")
+        s.Name="7X_SoundCache"
+        s.SoundId=sid
+        s.Volume=0
+        s.Parent=SoundService
+        pool[i]=s
+    end
+    SoundPool[sid]=pool
+    pcall(function() pool[1]:PreloadAsync() end)
+    return pool
+end
+
+local function getSoundForPlay(sid)
+    local pool=ensurePool(sid)
+    for _,s in ipairs(pool) do
+        if not s.IsPlaying then return s,false end
+    end
+    local t=Instance.new("Sound")
+    t.Name="7X_SoundCache"
+    t.SoundId=sid
+    t.Volume=0
+    t.Parent=SoundService
+    return t,true
+end
+
+local function resolveSound(name,sid)
+    local s=Sounds[name] or CustomSounds[name]
+    if not s then
+        local num=tonumber(name) or tonumber(sid)
+        if num then s=tostring(num) end
+    end
+    if not s and sid and sid~="" then s=tostring(sid) end
+    if s and not string.find(s,"rbxassetid://") then s="rbxassetid://"..s end
+    return s
+end
+
+local function playSound(name,sid,volume)
+    local s=resolveSound(name,sid)
+    if not s then return end
+    local snd,isTemp=getSoundForPlay(s)
+    snd.Volume=math.clamp((volume or 50)/100,0,2)
+    if snd.IsLoaded then
+        snd.TimePosition=0
+        snd:Play()
+    else
+        local started=false
+        local conn
+        conn=snd.Loaded:Connect(function()
+            if conn then conn:Disconnect() end
+            if not started and snd and snd.Parent then
+                started=true
+                snd.TimePosition=0
+                snd:Play()
+            end
+        end)
+        task.delay(2,function()
+            if conn then conn:Disconnect() end
+            if not started and snd and snd.Parent then
+                started=true
+                snd.TimePosition=0
+                snd:Play()
+            end
+        end)
+    end
+    if isTemp then
+        task.delay(5,function()
+            if snd and snd.Parent then snd:Destroy() end
+        end)
+    end
+end
+
+task.spawn(function()
+    for _,sid in pairs(Sounds) do
+        ensurePool(sid)
+        task.wait(0.05)
+    end
+end)
+
+pcall(function() local old=CoreGui:FindFirstChild("himyoubabaHitNotifs") if old then old:Destroy() end end)
+pcall(function() local old=PlayerGui:FindFirstChild("himyoubabaHitNotifs") if old then old:Destroy() end end)
+
+local notifParent=CoreGui
+if not pcall(function()
+    local t=Instance.new("Folder")
+    t.Parent=CoreGui
+    t:Destroy()
+end) then notifParent=PlayerGui end
+
+local hitNotifGui=Instance.new("ScreenGui",notifParent)
+hitNotifGui.Name="himyoubabaHitNotifs"
+hitNotifGui.ResetOnSpawn=false
+hitNotifGui.IgnoreGuiInset=true
+hitNotifGui.DisplayOrder=2147483647
+
+local hitNotifHolder=Instance.new("Frame",hitNotifGui)
+hitNotifHolder.Name="Holder"
+hitNotifHolder.Size=UDim2.new(0,300,1,-24)
+hitNotifHolder.Position=UDim2.fromOffset(12,12)
+hitNotifHolder.BackgroundTransparency=1
+
+local function addNotif(text)
+    if not Settings.HitNotifs then return end
+    local duration=math.clamp(Settings.NotifDuration,1,20)
+    local label=Instance.new("TextLabel",hitNotifHolder)
+    label.Size=UDim2.fromOffset(220,26)
+    label.BackgroundColor3=Color3.fromRGB(8,8,10)
+    label.BackgroundTransparency=0.15
+    label.Text="  "..text
+    label.TextColor3=Color3.new(1,1,1)
+    label.Font=Enum.Font.Code
+    label.TextSize=14
+    label.TextXAlignment=Enum.TextXAlignment.Left
+    label.Position=UDim2.fromOffset(0,#hitNotifHolder:GetChildren()*30)
+    Instance.new("UICorner",label).CornerRadius=UDim.new(0,4)
+    Debris:AddItem(label,duration)
+end
+
+local lastShotTime=0
+local shotConn=U.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1
+        or input.UserInputType==Enum.UserInputType.Touch then
+        lastShotTime=tick()
+    end
+end)
+
+local hitNotifTrack=setmetatable({},{__mode="k"})
+local hitBound=setmetatable({},{__mode="k"})
+local hitConns={}
+
+local function bindHitModel(model)
+    if not model or hitBound[model] then return end
+    if lp.Character and model==lp.Character then return end
+    local hum=model:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    hitBound[model]=true
+    hitNotifTrack[model]={hp=hum.Health,dead=false}
+    local plr=Players:GetPlayerFromCharacter(model)
+    local displayName=plr and plr.Name or model.Name
+
+    local c1=hum.HealthChanged:Connect(function(newHp)
+        local data=hitNotifTrack[model]
+        if not data or data.dead then return end
+        local lastHp=data.hp
+        data.hp=newHp
+        if newHp>=lastHp-0.01 then return end
+        if tick()-lastShotTime>0.5 then return end
+        local dmg=math.floor(lastHp-newHp)
+        addNotif(string.format("擊中 %s 造成 %d 傷害",displayName,dmg))
+        if Settings.HitSounds then
+            playSound(Settings.SelectedHitSound,Settings.SoundID,Settings.HitSoundVolume)
+        end
+    end)
+
+    local c2=hum.Died:Connect(function()
+        local data=hitNotifTrack[model]
+        if not data or data.dead then return end
+        data.dead=true
+        if tick()-lastShotTime>1.2 then return end
+        addNotif(string.format("擊殺 %s",displayName))
+        if Settings.KillSounds then
+            playSound(Settings.SelectedKillSound,Settings.SoundID,Settings.KillSoundVolume)
+        end
+    end)
+
+    table.insert(hitConns,{c1,c2,model=model})
+end
+
+local worldConn
+local playerConns={}
+
+local function startHitBinding()
+    for _,d in ipairs(Workspace:GetDescendants()) do
+        if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then
+            pcall(bindHitModel,d.Parent)
+        end
+    end
+    worldConn=Workspace.DescendantAdded:Connect(function(d)
+        if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then
+            pcall(bindHitModel,d.Parent)
+        end
+    end)
+    for _,pl in ipairs(Players:GetPlayers()) do
+        if pl.Character then pcall(bindHitModel,pl.Character) end
+        table.insert(playerConns,pl.CharacterAdded:Connect(function(ch) pcall(bindHitModel,ch) end))
+    end
+    table.insert(playerConns,Players.PlayerAdded:Connect(function(pl)
+        table.insert(playerConns,pl.CharacterAdded:Connect(function(ch) pcall(bindHitModel,ch) end))
+    end))
+end
+
+local function stopHitBinding()
+    if worldConn then worldConn:Disconnect() worldConn=nil end
+    for _,c in ipairs(playerConns) do c:Disconnect() end
+    table.clear(playerConns)
+    for _,t in ipairs(hitConns) do
+        pcall(function() t[1]:Disconnect() end)
+        pcall(function() t[2]:Disconnect() end)
+    end
+    table.clear(hitConns)
+    for k in pairs(hitBound) do hitBound[k]=nil end
+    for k in pairs(hitNotifTrack) do hitNotifTrack[k]=nil end
+end
+
+local function createCustomSound()
+    local name=Settings.SoundName
+    local id=tonumber(Settings.SoundID)
+    if not name or name=="" then return false,"請輸入音效名稱" end
+    if not id then return false,"音效ID只能是數字" end
+    CustomSounds[name]="rbxassetid://"..tostring(id)
+    ensurePool("rbxassetid://"..tostring(id))
+    return true,"已創建音效："..name
+end
+
+local started=false
+
+function getgenv().HitNotifStart()
+    if started then return end
+    started=true
+    Settings.HitNotifs=true
+    startHitBinding()
+end
+
+function getgenv().HitNotifStop()
+    if not started then return end
+    started=false
+    Settings.HitNotifs=false
+    stopHitBinding()
+end
+
+function getgenv().HitNotifDestroy()
+    getgenv().HitNotifStop()
+    if shotConn then shotConn:Disconnect() shotConn=nil end
+    for sid,pool in pairs(SoundPool) do
+        for _,s in ipairs(pool) do
+            pcall(function() s:Destroy() end)
+        end
+        SoundPool[sid]=nil
+    end
+    pcall(function() hitNotifGui:Destroy() end)
+    hitNotifGui=nil
+end
+
+getgenv().HitNotifAPI={
+    Settings=Settings,
+    Sounds=Sounds,
+    CustomSounds=CustomSounds,
+    createCustomSound=createCustomSound,
+    playSound=playSound,
+    ensurePool=ensurePool,
+}
+
+return true
