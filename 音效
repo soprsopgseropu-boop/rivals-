@@ -1,7 +1,5 @@
 local Players=game:GetService("Players")
 local U=game:GetService("UserInputService")
-local RunService=game:GetService("RunService")
-local TS=game:GetService("TweenService")
 local Debris=game:GetService("Debris")
 local CoreGui=game:GetService("CoreGui")
 local Workspace=game:GetService("Workspace")
@@ -18,8 +16,6 @@ local Settings={
     KillSounds=false,
     SelectedKillSound="锈病爆头",
     KillSoundVolume=50,
-    SoundName="",
-    SoundID="",
 }
 
 local Sounds={
@@ -32,7 +28,6 @@ local Sounds={
     ["雜魚（慎用）"]="rbxassetid://85561334306132",
 }
 local CustomSounds={}
-
 local SoundPool={}
 local POOL_SIZE=6
 
@@ -159,7 +154,7 @@ local function addNotif(text)
 end
 
 local lastShotTime=0
-local shotConn=U.InputBegan:Connect(function(input)
+U.InputBegan:Connect(function(input)
     if input.UserInputType==Enum.UserInputType.MouseButton1
         or input.UserInputType==Enum.UserInputType.Touch then
         lastShotTime=tick()
@@ -168,7 +163,6 @@ end)
 
 local hitNotifTrack=setmetatable({},{__mode="k"})
 local hitBound=setmetatable({},{__mode="k"})
-local hitConns={}
 
 local function bindHitModel(model)
     if not model or hitBound[model] then return end
@@ -180,7 +174,7 @@ local function bindHitModel(model)
     local plr=Players:GetPlayerFromCharacter(model)
     local displayName=plr and plr.Name or model.Name
 
-    local c1=hum.HealthChanged:Connect(function(newHp)
+    hum.HealthChanged:Connect(function(newHp)
         local data=hitNotifTrack[model]
         if not data or data.dead then return end
         local lastHp=data.hp
@@ -194,7 +188,7 @@ local function bindHitModel(model)
         end
     end)
 
-    local c2=hum.Died:Connect(function()
+    hum.Died:Connect(function()
         local data=hitNotifTrack[model]
         if not data or data.dead then return end
         data.dead=true
@@ -204,92 +198,30 @@ local function bindHitModel(model)
             playSound(Settings.SelectedKillSound,Settings.SoundID,Settings.KillSoundVolume)
         end
     end)
-
-    table.insert(hitConns,{c1,c2,model=model})
 end
 
-local worldConn
-local playerConns={}
-
-local function startHitBinding()
-    for _,d in ipairs(Workspace:GetDescendants()) do
-        if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then
-            pcall(bindHitModel,d.Parent)
-        end
+for _,d in ipairs(Workspace:GetDescendants()) do
+    if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then
+        pcall(bindHitModel,d.Parent)
     end
-    worldConn=Workspace.DescendantAdded:Connect(function(d)
-        if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then
-            pcall(bindHitModel,d.Parent)
-        end
-    end)
-    for _,pl in ipairs(Players:GetPlayers()) do
-        if pl.Character then pcall(bindHitModel,pl.Character) end
-        table.insert(playerConns,pl.CharacterAdded:Connect(function(ch) pcall(bindHitModel,ch) end))
+end
+Workspace.DescendantAdded:Connect(function(d)
+    if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then
+        pcall(bindHitModel,d.Parent)
     end
-    table.insert(playerConns,Players.PlayerAdded:Connect(function(pl)
-        table.insert(playerConns,pl.CharacterAdded:Connect(function(ch) pcall(bindHitModel,ch) end))
-    end))
+end)
+for _,pl in ipairs(Players:GetPlayers()) do
+    if pl.Character then pcall(bindHitModel,pl.Character) end
+    pl.CharacterAdded:Connect(function(ch) pcall(bindHitModel,ch) end)
 end
-
-local function stopHitBinding()
-    if worldConn then worldConn:Disconnect() worldConn=nil end
-    for _,c in ipairs(playerConns) do c:Disconnect() end
-    table.clear(playerConns)
-    for _,t in ipairs(hitConns) do
-        pcall(function() t[1]:Disconnect() end)
-        pcall(function() t[2]:Disconnect() end)
-    end
-    table.clear(hitConns)
-    for k in pairs(hitBound) do hitBound[k]=nil end
-    for k in pairs(hitNotifTrack) do hitNotifTrack[k]=nil end
-end
-
-local function createCustomSound()
-    local name=Settings.SoundName
-    local id=tonumber(Settings.SoundID)
-    if not name or name=="" then return false,"請輸入音效名稱" end
-    if not id then return false,"音效ID只能是數字" end
-    CustomSounds[name]="rbxassetid://"..tostring(id)
-    ensurePool("rbxassetid://"..tostring(id))
-    return true,"已創建音效："..name
-end
-
-local started=false
-
-function getgenv().HitNotifStart()
-    if started then return end
-    started=true
-    Settings.HitNotifs=true
-    startHitBinding()
-end
-
-function getgenv().HitNotifStop()
-    if not started then return end
-    started=false
-    Settings.HitNotifs=false
-    stopHitBinding()
-end
-
-function getgenv().HitNotifDestroy()
-    getgenv().HitNotifStop()
-    if shotConn then shotConn:Disconnect() shotConn=nil end
-    for sid,pool in pairs(SoundPool) do
-        for _,s in ipairs(pool) do
-            pcall(function() s:Destroy() end)
-        end
-        SoundPool[sid]=nil
-    end
-    pcall(function() hitNotifGui:Destroy() end)
-    hitNotifGui=nil
-end
+Players.PlayerAdded:Connect(function(pl)
+    pl.CharacterAdded:Connect(function(ch) pcall(bindHitModel,ch) end)
+end)
 
 getgenv().HitNotifAPI={
     Settings=Settings,
     Sounds=Sounds,
     CustomSounds=CustomSounds,
-    createCustomSound=createCustomSound,
-    playSound=playSound,
     ensurePool=ensurePool,
+    playSound=playSound,
 }
-
-return true
