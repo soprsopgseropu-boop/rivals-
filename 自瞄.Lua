@@ -76,13 +76,9 @@ local S = {
     pickInterval = 0.03,
 }
 
-local conns = {}
-local function addConn(c) table.insert(conns, c); return c end
-
 local rq = RaycastParams.new()
 rq.FilterType = Enum.RaycastFilterType.Exclude
 rq.RespectCanCollide = false
-
 local _filterTarget = nil
 local _filterList = {}
 local function prepareFilter(targetChar)
@@ -90,11 +86,6 @@ local function prepareFilter(targetChar)
     _filterTarget = targetChar
     table.clear(_filterList)
     if lp.Character then _filterList[1] = lp.Character end
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= lp and p.Character and p.Character ~= targetChar then
-            table.insert(_filterList, p.Character)
-        end
-    end
     rq.FilterDescendantsInstances = _filterList
 end
 
@@ -104,27 +95,6 @@ local function alv(c)
     local h = c and c:FindFirstChildOfClass("Humanoid")
     if not h then return false end
     return h.Health > .001 and h:GetState() ~= Enum.HumanoidStateType.Dead and c:IsDescendantOf(Workspace)
-end
-
-local multiOrigins = {}
-local function getMultiOrigins()
-    table.clear(multiOrigins)
-    local char = lp.Character
-    if not char then return multiOrigins end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    local head = char:FindFirstChild("Head")
-    if root then
-        multiOrigins[1] = root.Position + Vector3.new(0, 1, 0)
-    end
-    if head then
-        multiOrigins[#multiOrigins + 1] = head.Position
-    end
-    if root then
-        local right = root.CFrame.RightVector
-        multiOrigins[#multiOrigins + 1] = root.Position + right * 1.5 + Vector3.new(0, 1, 0)
-        multiOrigins[#multiOrigins + 1] = root.Position - right * 1.5 + Vector3.new(0, 1, 0)
-    end
-    return multiOrigins
 end
 
 local function strictRayVisible(origin, pos, targetChar)
@@ -137,58 +107,12 @@ local function strictRayVisible(origin, pos, targetChar)
     return inst == targetChar or inst:IsDescendantOf(targetChar)
 end
 
-local function isVisibleAnyOrigin(pos, targetChar, origins)
-    if not origins or #origins == 0 then return false end
-    for i = 1, #origins do
-        if strictRayVisible(origins[i], pos, targetChar) then return true end
-    end
-    return false
-end
-
-local HEAD_KINDS = {
-    "center", "upper", "top", "bottom",
-    "left", "right", "topleft", "topright", "botleft", "botright",
-    "front", "back",
-}
-
-local function computeHeadPoint(head, kind)
-    local sz = head.Size
-    local hp = head.Position
-    local off
-    if kind == "center" then off = Vector3.zero
-    elseif kind == "upper" then off = Vector3.new(0, sz.Y * 0.3, 0)
-    elseif kind == "top" then off = Vector3.new(0, sz.Y * 0.45, 0)
-    elseif kind == "bottom" then off = Vector3.new(0, -sz.Y * 0.4, 0)
-    elseif kind == "left" then off = Vector3.new(-sz.X * 0.4, 0, 0)
-    elseif kind == "right" then off = Vector3.new(sz.X * 0.4, 0, 0)
-    elseif kind == "topleft" then off = Vector3.new(-sz.X * 0.35, sz.Y * 0.3, 0)
-    elseif kind == "topright" then off = Vector3.new(sz.X * 0.35, sz.Y * 0.3, 0)
-    elseif kind == "botleft" then off = Vector3.new(-sz.X * 0.35, -sz.Y * 0.3, 0)
-    elseif kind == "botright" then off = Vector3.new(sz.X * 0.35, -sz.Y * 0.3, 0)
-    elseif kind == "front" then off = Vector3.new(0, 0, -sz.Z * 0.4)
-    elseif kind == "back" then off = Vector3.new(0, 0, sz.Z * 0.4)
-    else off = Vector3.zero end
-    return hp + off
-end
-
-local function getBestHeadPoint(char, origins)
-    local head = char:FindFirstChild("Head") or char:FindFirstChild("head")
-    if not head or not head:IsA("BasePart") then return nil end
-    for _, kind in ipairs(HEAD_KINDS) do
-        local pos = computeHeadPoint(head, kind)
-        if isVisibleAnyOrigin(pos, char, origins) then
-            return pos, head, kind
-        end
-    end
-    return nil
-end
-
 local X = {
     TK = {"Team","TeamName","TeamId","TeamID","TeamColor","Side","Squad"},
     tc = setmetatable({}, {__mode="k"}),
     co = false, ct = nil,
     lk = false, sa = true,
-    target = nil, aimPos = nil,
+    target = nil,
     lastPick = 0,
 }
 
@@ -234,29 +158,46 @@ local function isEnemyValid(p, myTeam)
     return true
 end
 
-local function pickTarget(origins)
+-- 高度補償 + 左右邊緣交替
+local aimSide = 1
+
+local function computeAimPoint(t)
+    local char = t and t.Character
+    if not char then return nil end
+    local head = char:FindFirstChild("Head")
+    if not head or not head:IsA("BasePart") then return nil end
+    local hp = head.Position
+    local sz = head.Size
+
+    local yOffset = 0
+    local myHead = lp.Character and lp.Character:FindFirstChild("Head")
+    if myHead then
+        local diff = hp.Y - myHead.Position.Y
+        if diff > 0.1 then
+            yOffset = math.min(sz.Y * 0.45, diff * 0.6 + sz.Y * 0.15)
+        end
+    end
+
+    local xOffset = aimSide * sz.X * 0.4
+    return hp + Vector3.new(xOffset, yOffset, 0), head
+end
+
+local function pickTarget()
     local myTeam = tid(lp)
     local myRoot = rt()
-    if not myRoot or #origins == 0 then return nil end
-    local best, bestPos, bestHead, bestKind, bestDist = nil, nil, nil, nil, math.huge
+    if not myRoot then return nil end
+    local best, bestDist = nil, math.huge
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= lp and isEnemyValid(p, myTeam) then
             local char = p.Character
-            local pos, head, kind = getBestHeadPoint(char, origins)
-            if pos then
+            local head = char and char:FindFirstChild("Head")
+            if head and head:IsA("BasePart") then
                 local d = (head.Position - myRoot.Position).Magnitude
-                if d < bestDist then
-                    best = p
-                    bestPos = pos
-                    bestHead = head
-                    bestKind = kind
-                    bestDist = d
-                end
+                if d < bestDist then best, bestDist = p, d end
             end
         end
     end
-    if best then return best, bestPos, bestHead, bestKind end
-    return nil
+    return best
 end
 
 local function cown(on)
@@ -295,11 +236,6 @@ local function rel()
     if h then h.AutoRotate = X.sa end
 end
 
-local function clearAim()
-    X.target = nil
-    X.aimPos = nil
-end
-
 local function updateAim(dt)
     if AIM_DEAD or not ENABLED then
         if X.co or X.lk then rel() cown(false) end
@@ -307,42 +243,36 @@ local function updateAim(dt)
     end
     local cam = Workspace.CurrentCamera
     local myChar = lp.Character
-    if not myChar or not alv(myChar) then clearAim() rel() cown(false) return end
+    if not myChar or not alv(myChar) then X.target = nil rel() cown(false) return end
     local myRoot = rt()
-    if not myRoot then clearAim() rel() cown(false) return end
-
-    local origins = getMultiOrigins()
-    if #origins == 0 then clearAim() rel() cown(false) return end
+    if not myRoot then X.target = nil rel() cown(false) return end
 
     local now = tick()
     local t = X.target
     if t and (not t.Character or not alv(t.Character)) then t = nil end
     if t and not isEnemyValid(t, tid(lp)) then t = nil end
 
-    local pos, head, kind = nil, nil, nil
-    if t then
-        pos, head, kind = getBestHeadPoint(t.Character, origins)
-    end
+    local pos, head = nil, nil
+    if t then pos, head = computeAimPoint(t) end
 
     if not pos then
         t = nil
         if now - X.lastPick >= S.pickInterval then
             X.lastPick = now
-            local nt, npos, nhead, nkind = pickTarget(origins)
-            if nt and npos then t, pos, head, kind = nt, npos, nhead, nkind end
+            local nt = pickTarget()
+            if nt then t = nt pos, head = computeAimPoint(nt) end
         end
     end
 
     if t and pos then
         X.target = t
-        X.aimPos = pos
         cown(true)
         lookDirect(cam, pos)
         fcDirect(pos)
         return
     end
 
-    clearAim()
+    X.target = nil
     rel() cown(false)
 end
 
@@ -360,36 +290,45 @@ local function tryFire()
     if not myChar or not alv(myChar) then return end
     local myRoot = rt()
     if not myRoot then return end
-    local origins = getMultiOrigins()
-    if #origins == 0 then return end
     local fireOrigin = myRoot.Position + Vector3.new(0, 1.0, 0)
 
     local t = X.target
-    local curPos, curHead = nil, nil
-    if t and t.Character and alv(t.Character) then
-        curPos, curHead = getBestHeadPoint(t.Character, origins)
+    if t and (not t.Character or not alv(t.Character)) then t = nil end
+    if t and not isEnemyValid(t, tid(lp)) then t = nil end
+    if not t then
+        t = pickTarget()
+        if t then X.target = t X.lastPick = tick() end
     end
-    if not curPos then
-        local nt, npos, nhead = pickTarget(origins)
-        if nt and npos then
-            t, curPos, curHead = nt, npos, nhead
+    if not t then return end
+
+    aimSide = -aimSide
+    local aimPos, head = computeAimPoint(t)
+    if not aimPos or not head then return end
+
+    local enemyRoot = t.Character:FindFirstChild("HumanoidRootPart")
+    local distToEnemy = enemyRoot and (enemyRoot.Position - myRoot.Position).Magnitude or 9999
+    if distToEnemy < 1.5 then return end
+
+    local finalPos = aimPos
+    if not strictRayVisible(fireOrigin, finalPos, t.Character) then
+        local hp = head.Position
+        if strictRayVisible(fireOrigin, hp, t.Character) then
+            finalPos = hp
         else
+            rageLastFire = tick() + 0.005
             return
         end
     end
-    if not t or not curPos or not t.Character then return end
 
-    X.target = t
-    X.aimPos = curPos
     rageLastFire = tick()
 
-    local aimCF = CFrame.lookAt(fireOrigin, curPos)
-    local targetCF = curHead and curHead.CFrame or CFrame.new(curPos)
-    local objSpace = targetCF:ToObjectSpace(CFrame.new(curPos))
+    local aimCF = CFrame.lookAt(fireOrigin, finalPos)
+    local targetCF = head.CFrame
+    local objSpace = targetCF:ToObjectSpace(CFrame.new(finalPos))
     local camData = {[utf8.char(1)] = {
         [utf8.char(0)] = Util:EncodeCFrame(aimCF),
         [utf8.char(1)] = Util:EncodeCFrame(targetCF),
-        [utf8.char(2)] = curHead or t.Character:FindFirstChild("HumanoidRootPart") or t.Character,
+        [utf8.char(2)] = head,
         [utf8.char(3)] = Util:EncodeCFrame(objSpace),
     }}
     pcall(function()
@@ -398,23 +337,22 @@ local function tryFire()
     end)
 end
 
-addConn(RunService.Heartbeat:Connect(function()
+RunService.Heartbeat:Connect(function()
     if AIM_DEAD or not ENABLED then return end
     tryFire()
-    tryFire()
-end))
+end)
 
 RunService:BindToRenderStep("PrecisionAimView", Enum.RenderPriority.Camera.Value - 1, function(dt)
     if AIM_DEAD then return end
     updateAim(dt)
 end)
 
-addConn(lp.CharacterAdded:Connect(function()
+lp.CharacterAdded:Connect(function()
     if AIM_DEAD then return end
-    clearAim()
+    X.target = nil
     rel() cown(false)
     _filterTarget = nil
-end))
+end)
 
 local function refreshBox()
     if ENABLED then
@@ -436,16 +374,16 @@ local function startAim()
     if AIM_DEAD then return false end
     ENABLED = true
     X.target = nil
-    X.aimPos = nil
     X.lastPick = 0
     rageLastFire = 0
+    aimSide = 1
     refreshBox()
     return true
 end
 
 local function stopAim()
     ENABLED = false
-    clearAim()
+    X.target = nil
     pcall(rel); pcall(cown, false)
     refreshBox()
 end
