@@ -87,7 +87,7 @@ local X={
     Lock={player=nil,pos=nil,until_=0,lastRepick=0}
 }
 X.rq.FilterType=Enum.RaycastFilterType.Exclude
-X.rq.RespectCanCollide=true
+X.rq.RespectCanCollide=false
 for i=1,12 do
     local a=(i-1)*math.pi/6
     table.insert(X.dirs360,Vector3.new(math.cos(a),0,math.sin(a)))
@@ -156,7 +156,8 @@ local function hitsTarget(origin,pos,targetChar)
     local res=Workspace:Raycast(origin,dv.Unit*l,X.rq)
     if not res then return false end
     local inst=res.Instance
-    return inst and (inst==targetChar or inst:IsDescendantOf(targetChar))
+    if not inst then return false end
+    return inst==targetChar or inst:IsDescendantOf(targetChar)
 end
 
 local function getOrigins()
@@ -182,7 +183,7 @@ local function bestPointForChar(char,origins)
     if not char then return nil,false end
     local head=char:FindFirstChild("Head")
     if head and head:IsA("BasePart") then
-        local hp=head.CFrame.Position
+        local hp=head.Position
         for _,o in ipairs(origins) do
             if hitsTarget(o,hp,char) then return hp,true end
         end
@@ -370,9 +371,7 @@ local function RagebotFire()
     local originPos=myRoot.Position+Vector3.new(0,1,0)
     local aimCF=CFrame.lookAt(originPos,aimPos)
     local targetCF=head and head.CFrame or CFrame.new(aimPos)
-    local offset=Vector3.new((math.random()-0.5)*0.02,(math.random()-0.5)*0.02,(math.random()-0.5)*0.02)
-    local aimedPos=aimPos+offset
-    local objSpace=targetCF:ToObjectSpace(CFrame.new(aimedPos))
+    local objSpace=targetCF:ToObjectSpace(CFrame.new(aimPos))
     local camData={
         [utf8.char(1)]={
             [utf8.char(0)]=Util:EncodeCFrame(aimCF),
