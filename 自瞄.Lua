@@ -68,12 +68,9 @@ if EL then pcall(function() startEnum=EL:ToEnum("StartShooting") end) end
 local Settings={
     Aim=false,
     AimIgnoreTeam=true,
-    AimRange=1000,
-    AimSpeed=10,
-    AimLockTime=1.2,
-    AimRepickInterval=0.04,
+    AimRange=1500,
     RagebotEnabled=true,
-    RagebotCooldown=0.05,
+    RagebotCooldown=0.03,
 }
 
 local X={
@@ -84,10 +81,12 @@ local X={
     co=false,ct=nil,
     lk=false,sa=true,
     dirs360={},
-    Lock={player=nil,pos=nil,until_=0,lastRepick=0}
+    Lock={player=nil,pos=nil},
 }
+
 X.rq.FilterType=Enum.RaycastFilterType.Exclude
 X.rq.RespectCanCollide=false
+
 for i=1,12 do
     local a=(i-1)*math.pi/6
     table.insert(X.dirs360,Vector3.new(math.cos(a),0,math.sin(a)))
@@ -179,35 +178,61 @@ local function getOrigins()
     return o
 end
 
-local function bestPointForChar(char,origins)
-    if not char then return nil,false end
-    local head=char:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then
-        local hp=head.Position
+-- 头部多點：真實頭位置優先、滑鏟時頭高度會變、邊緣取樣
+local function getHeadPoints(head)
+    local hp=head.Position
+    local sz=head.Size
+    local pts={}
+    table.insert(pts, hp)                                        -- 中心
+    table.insert(pts, hp+Vector3.new(0, sz.Y*0.35, 0))           -- 上中
+    table.insert(pts, hp+Vector3.new(0, -sz.Y*0.35, 0))          -- 下中
+    table.insert(pts, hp+Vector3.new(0, sz.Y*0.5-0.05, 0))       -- 頂
+    table.insert(pts, hp+Vector3.new(0, -sz.Y*0.5+0.05, 0))      -- 底
+    local hx=sz.X*0.5-0.05
+    local hz=sz.Z*0.5-0.05
+    for i=1,12 do
+        local d=X.dirs360[i]
+        table.insert(pts, hp+Vector3.new(d.X*hx, 0, d.Z*hz))     -- 水平 12 方向邊緣
+    end
+    for i=1,12 do
+        local d=X.dirs360[i]
+        table.insert(pts, hp+Vector3.new(d.X*hx, sz.Y*0.3, d.Z*hz))   -- 上半邊緣
+        table.insert(pts, hp+Vector3.new(d.X*hx, -sz.Y*0.3, d.Z*hz))  -- 下半邊緣
+    end
+    return pts
+end
+
+-- 按順序：中心 → 上下 → 邊緣。回傳第一個可見
+local function headBestPoint(char,head,origins)
+    if not head or not head:IsA("BasePart") then return nil end
+    local pts=getHeadPoints(head)
+    for _,p in ipairs(pts) do
         for _,o in ipairs(origins) do
-            if hitsTarget(o,hp,char) then return hp,true end
+            if hitsTarget(o,p,char) then return p,head end
         end
-        local hx,hz=head.Size.X*0.5,head.Size.Z*0.5
-        for _,d in ipairs(X.dirs360) do
-            local p=hp+Vector3.new(d.X*hx,0,d.Z*hz)
+    end
+    return nil
+end
+
+local function bodyBestPoint(char,origins)
+    local order={"UpperTorso","LowerTorso","Torso","LeftUpperArm","RightUpperArm","Left Arm","Right Arm","LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","HumanoidRootPart"}
+    for _,name in ipairs(order) do
+        local part=char:FindFirstChild(name)
+        if part and part:IsA("BasePart") then
             for _,o in ipairs(origins) do
-                if hitsTarget(o,p,char) then return p,true end
+                if hitsTarget(o,part.Position,char) then return part.Position,part end
             end
         end
     end
-    local ok1,bcf,bsz=pcall(function() return char:GetBoundingBox() end)
-    if ok1 and bcf and bsz then
-        local hx,hy,hz=bsz.X*0.5,bsz.Y*0.5,bsz.Z*0.5
-        local c=bcf.Position
-        for _,yy in ipairs({hy*0.3,0,-hy*0.3}) do
-            for _,d in ipairs(X.dirs360) do
-                local p=c+Vector3.new(d.X*hx,yy,d.Z*hz)
-                for _,o in ipairs(origins) do
-                    if hitsTarget(o,p,char) then return p,true end
-                end
-            end
-        end
-    end
+    return nil
+end
+
+local function bestPointForChar(char,origins)
+    local head=char:FindFirstChild("Head")
+    local p,part=headBestPoint(char,head,origins)
+    if p then return p,true end
+    local bp,bpart=bodyBestPoint(char,origins)
+    if bp then return bp,false end
     return nil,false
 end
 
@@ -219,30 +244,14 @@ local function pickTarget(origins)
     for _,p in ipairs(Players:GetPlayers()) do
         if p~=lp and ok(p,m) then
             local char=p.Character
-            local head=char and char:FindFirstChild("Head")
-            if head then
-                local hp=head.Position
-                for _,o in ipairs(origins) do
-                    if hitsTarget(o,hp,char) then
-                        local root=char:FindFirstChild("HumanoidRootPart")
-                        local d=root and (root.Position-myRoot.Position).Magnitude or 9999
-                        if d<bd then best,bd=p,d end
-                        break
-                    end
-                end
-            end
-        end
-    end
-    if best then return best end
-    for _,p in ipairs(Players:GetPlayers()) do
-        if p~=lp and ok(p,m) then
-            local char=p.Character
-            if char then
-                local _,vis=bestPointForChar(char,origins)
-                if vis then
-                    local root=char:FindFirstChild("HumanoidRootPart")
-                    local d=root and (root.Position-myRoot.Position).Magnitude or 9999
-                    if d<bd then best,bd=p,d end
+            local root=char and char:FindFirstChild("HumanoidRootPart")
+            if root then
+                local hp,isHead=bestPointForChar(char,origins)
+                if hp then
+                    local d=(root.Position-myRoot.Position).Magnitude
+                    local score=d
+                    if not isHead then score=score+5000 end
+                    if score<bd then best,bd=p,score end
                 end
             end
         end
@@ -261,25 +270,23 @@ local function cown(on)
     end
 end
 
-local function look(cam,tp,dt)
+-- 直接強鎖：不平滑
+local function lookLock(cam,tp)
+    if not cam or not tp then return end
     local cpos=cam.CFrame.Position
-    local dir=tp-cpos
-    if dir.Magnitude<.1 then return end
-    local desired=CFrame.lookAt(cpos,tp)
-    local alpha=1-0.5^(dt*Settings.AimSpeed)
-    cam.CFrame=cam.CFrame:Lerp(desired,alpha)
+    if (tp-cpos).Magnitude<0.1 then return end
+    cam.CFrame=CFrame.lookAt(cpos,tp)
 end
 
-local function fc(tp,dt)
+local function fcLock(tp)
     local r,h=rt(),hm()
     if not(r and h)then return end
     if not X.lk then X.lk=true X.sa=h.AutoRotate end
     if h.AutoRotate then h.AutoRotate=false end
     local p=r.Position
     local f=Vector3.new(tp.X,p.Y,tp.Z)
-    if(f-p).Magnitude<.1 then return end
-    local alpha=1-0.5^(dt*Settings.AimSpeed)
-    r.CFrame=r.CFrame:Lerp(CFrame.lookAt(p,f),alpha)
+    if(f-p).Magnitude<0.1 then return end
+    r.CFrame=CFrame.lookAt(p,f)
 end
 
 local function rel()
@@ -289,53 +296,44 @@ local function rel()
     if h then h.AutoRotate=X.sa end
 end
 
+-- 每幀重算、直鎖、不打空槍
 local function updateAim(dt)
-    local now=os.clock()
     local cam=Workspace.CurrentCamera
     local origins=getOrigins()
-    if #origins==0 then rel() cown(false) return false end
+    if #origins==0 then
+        X.Lock.player=nil X.Lock.pos=nil
+        rel() cown(false)
+        return
+    end
     local myChar=lp.Character
-    if not myChar or not alv(myChar) then X.Lock.player=nil rel() cown(false) return false end
+    if not myChar or not alv(myChar) then
+        X.Lock.player=nil X.Lock.pos=nil
+        rel() cown(false)
+        return
+    end
     local L=X.Lock
-    local valid=false
-    if L.player and L.player.Parent and L.player.Character then
-        local char=L.player.Character
-        local root=char:FindFirstChild("HumanoidRootPart")
-        local myRoot=rt()
-        if alv(char) and root and myRoot and now<L.until_ then
-            if (root.Position-myRoot.Position).Magnitude<=Settings.AimRange then valid=true end
-        end
-    end
-    if not valid then
-        local p=pickTarget(origins)
-        L.player=p
+    local t=L.player
+    if t and (not t.Character or not alv(t.Character)) then t=nil end
+    if t and not ok(t,tid(lp)) then t=nil end
+    if not t then
+        t=pickTarget(origins)
+        L.player=t
         L.pos=nil
-        L.until_=now+Settings.AimLockTime
-        L.lastRepick=0
     end
-    if not L.player or not L.player.Character then rel() cown(false) return false end
-    local char=L.player.Character
-    if not L.pos or now-L.lastRepick>=Settings.AimRepickInterval then
-        L.lastRepick=now
-        local head=char:FindFirstChild("Head")
-        local aimPos=nil
-        if head then
-            local hp=head.Position
-            for _,o in ipairs(origins) do
-                if hitsTarget(o,hp,char) then aimPos=hp break end
-            end
-        end
-        if not aimPos then
-            local pt,vis=bestPointForChar(char,origins)
-            if vis then aimPos=pt end
-        end
-        L.pos=aimPos
+    if not t or not t.Character then
+        rel() cown(false)
+        return
     end
-    if not L.pos then rel() cown(false) return false end
+    local char=t.Character
+    local hp,isHead=bestPointForChar(char,origins)
+    if not hp then
+        rel() cown(false)
+        return
+    end
+    L.pos=hp
     cown(true)
-    look(cam,L.pos,dt)
-    fc(L.pos,dt)
-    return true
+    lookLock(cam,hp)
+    fcLock(hp)
 end
 
 local rageLastFire=0
@@ -354,24 +352,14 @@ local function RagebotFire()
     if not myRoot then return end
     local origins=getOrigins()
     if #origins==0 then return end
-    local aimPos=nil
-    local head=char:FindFirstChild("Head")
-    if head then
-        local hp=head.Position
-        for _,o in ipairs(origins) do
-            if hitsTarget(o,hp,char) then aimPos=hp break end
-        end
-    end
-    if not aimPos then
-        local pt,vis=bestPointForChar(char,origins)
-        if vis then aimPos=pt end
-    end
-    if not aimPos then return end
+    local hp=bestPointForChar(char,origins)
+    if not hp then return end
     rageLastFire=tick()
     local originPos=myRoot.Position+Vector3.new(0,1,0)
-    local aimCF=CFrame.lookAt(originPos,aimPos)
-    local targetCF=head and head.CFrame or CFrame.new(aimPos)
-    local objSpace=targetCF:ToObjectSpace(CFrame.new(aimPos))
+    local aimCF=CFrame.lookAt(originPos,hp)
+    local head=char:FindFirstChild("Head")
+    local targetCF=head and head.CFrame or CFrame.new(hp)
+    local objSpace=targetCF:ToObjectSpace(CFrame.new(hp))
     local camData={
         [utf8.char(1)]={
             [utf8.char(0)]=Util:EncodeCFrame(aimCF),
@@ -388,7 +376,11 @@ end
 
 RunService:BindToRenderStep("AimView",Enum.RenderPriority.Camera.Value-1,function(dt)
     if not Settings.Aim and not X.co and not X.lk then return end
-    if Settings.Aim and alv(lp.Character) then updateAim(dt) else rel() cown(false) end
+    if Settings.Aim and alv(lp.Character) then
+        updateAim(dt)
+    else
+        rel() cown(false)
+    end
 end)
 
 RunService.Heartbeat:Connect(function()
