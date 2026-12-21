@@ -1,0 +1,1019 @@
+local Players=game:GetService("Players")
+local U=game:GetService("UserInputService")
+local RunService=game:GetService("RunService")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local Workspace=game:GetService("Workspace")
+local lp=Players.LocalPlayer
+
+if getgenv and getgenv().CombatDestroy then
+    pcall(getgenv().CombatDestroy)
+end
+
+local Combat={
+    alive=true,
+    aimEnabled=false,
+    autoReloadEnabled=false,
+    noCdEnabled=false,
+    noMuzzleEnabled=false,
+    noShakeEnabled=false,
+    featureLoaded=false,
+    conns={},
+    animatorConns={},
+    boundAnimators=setmetatable({},{__mode="k"}),
+    savedTables={},
+    patchedTables=setmetatable({},{__mode="k"}),
+    hookedTypes={},
+    FC=nil,
+    lastEquipped=nil,
+    reloading=false,
+    reloadingItem=nil,
+    lastReload=0,
+    swapCooldown=0,
+}
+
+local function addConn(c)
+    table.insert(Combat.conns,c)
+end
+
+local function clearConns()
+    for _,c in ipairs(Combat.conns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(Combat.conns)
+    for _,c in ipairs(Combat.animatorConns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(Combat.animatorConns)
+    Combat.boundAnimators=setmetatable({},{__mode="k"})
+end
+
+local Util,EL,FighterController
+pcall(function() Util=require(ReplicatedStorage.Modules:WaitForChild("Utility")) end)
+pcall(function() EL=require(ReplicatedStorage.Modules:WaitForChild("EnumLibrary")) end)
+pcall(function() FighterController=require(lp.PlayerScripts:WaitForChild("Controllers"):WaitForChild("FighterController")) end)
+local startEnum
+if EL then pcall(function() startEnum=EL:ToEnum("StartShooting") end) end
+
+local AimSettings={
+    Aim=false,
+    AimBody="Head",
+    AimIgnoreTeam=true,
+    AimRange=1500,
+    RagebotEnabled=true,
+    RagebotCooldown=0,
+    FireCallsPerFrame=3,
+    HeightComp=0.35,
+    HeightCompMax=0.42,
+    HeadCacheTTL=0.04,
+}
+
+local X={
+    TK={"Team","TeamName","TeamId","TeamID","TeamColor","Side","Squad"},
+    dead=setmetatable({},{__mode="k"}),
+    tc=setmetatable({},{__mode="k"}),
+    rq=RaycastParams.new(),
+    co=false,
+    ct=nil,
+    lk=false,
+    sa=true,
+    Lock={player=nil,pos=nil,lastSeen=0,headIdx=nil,bodyIdx=nil},
+    specialCache=setmetatable({},{__mode="k"}),
+    headCache=setmetatable({},{__mode="k"}),
+    bodyCache=setmetatable({},{__mode="k"}),
+}
+X.rq.FilterType=Enum.RaycastFilterType.Exclude
+X.rq.RespectCanCollide=false
+
+local function hm() local c=lp.Character return c and c:FindFirstChildOfClass("Humanoid") end
+local function rt() local c=lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
+
+local function alv(c)
+    local h=c and c:FindFirstChildOfClass("Humanoid")
+    if not h then return false end
+    if X.dead[c]==nil then
+        X.dead[c]=false
+        h.Died:Connect(function() X.dead[c]=true end)
+    end
+    return not X.dead[c] and h.Health>.001 and h:GetState()~=Enum.HumanoidStateType.Dead and c:IsDescendantOf(Workspace)
+end
+
+local function enemyHasSpecial(p)
+    if not p then return false end
+    local cached=X.specialCache[p]
+    if cached and tick()-cached[2]<0.2 then return cached[1] end
+    local result=false
+    if FighterController then
+        local objs=FighterController.Objects
+        if type(objs)=="table" then
+            for _,fighter in pairs(objs) do
+                if fighter and fighter.Player==p then
+                    local eq=fighter.EquippedItem
+                    if eq then
+                        local cls=(eq.Info and eq.Info.Class) or eq.Class or ""
+                        local name=((eq.Info and eq.Info.Name) or eq.Name or ""):lower()
+                        if cls=="Melee" and (name:find("katana",1,true) or name:find("riot",1,true) or name:find("shield",1,true)) then
+                            result=true
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
+    X.specialCache[p]={result,tick()}
+    return result
+end
+
+local function tid(p)
+    local c=X.tc[p]
+    local n=os.clock()
+    if c and n-c[2]<.5 then return c[1] end
+    local r
+    if p.Team then
+        r="T:"..p.Team.Name
+    else
+        local hs={p,p.Character,p:FindFirstChild("leaderstats")}
+        for _,k in ipairs(X.TK) do
+            for i=1,3 do
+                local h=hs[i]
+                if h then
+                    local a=h:GetAttribute(k)
+                    if a~=nil then r=k..":"..tostring(a) break end
+                    local o=h:FindFirstChild(k)
+                    if o and o:IsA("ValueBase") then r=k..":"..tostring(o.Value) break end
+                end
+            end
+            if r then break end
+        end
+    end
+    X.tc[p]={r,n}
+    return r
+end
+
+local function mate(m,o) return m~=nil and tid(o)==m end
+
+local function ok(p,m)
+    if not p or p.Parent~=Players then return false end
+    if AimSettings.AimIgnoreTeam and mate(m,p) then return false end
+    local c=p.Character
+    if not c then return false end
+    local root=c:FindFirstChild("HumanoidRootPart")
+    if not root then return false end
+    if not alv(c) then return false end
+    if c:FindFirstChildOfClass("ForceField") then return false end
+    local myRoot=rt()
+    if not myRoot then return false end
+    if (root.Position-myRoot.Position).Magnitude>AimSettings.AimRange then return false end
+    return true
+end
+
+local function getOrigins()
+    local char=lp.Character
+    local o={}
+    if not char then return o end
+    local head=char:FindFirstChild("Head")
+    local root=char:FindFirstChild("HumanoidRootPart")
+    if head then table.insert(o,head.Position) end
+    if root then table.insert(o,root.Position+Vector3.new(0,1.5,0)) end
+    return o
+end
+
+local function hitsTargetStrict(origin,pos,targetChar)
+    local dv=pos-origin
+    if dv.Magnitude<0.5 then return true end
+    X.rq.FilterDescendantsInstances=lp.Character and {lp.Character} or {}
+    local res=Workspace:Raycast(origin,dv,X.rq)
+    if not res then return false end
+    local inst=res.Instance
+    if not inst then return false end
+    return inst==targetChar or inst:IsDescendantOf(targetChar)
+end
+
+local function getHeightOffset(head)
+    local yOff=0
+    local myHead=lp.Character and lp.Character:FindFirstChild("Head")
+    if myHead then
+        local dy=head.Position.Y-myHead.Position.Y
+        if dy>0.15 then
+            yOff=math.min(head.Size.Y*AimSettings.HeightCompMax, dy*AimSettings.HeightComp)
+        end
+    end
+    return yOff
+end
+
+local function headPoint(char,head,origins,stickyIdx)
+    if not head or not head:IsA("BasePart") then return nil end
+    local hp=head.Position
+    local sz=head.Size
+    local yOff=getHeightOffset(head)
+    local hx=sz.X*0.42
+    local hy=sz.Y*0.35
+    local hz=sz.Z*0.42
+    local cands={
+        hp+Vector3.new(0,yOff,0),
+        hp,
+        hp+Vector3.new(0,hy,0),
+        hp+Vector3.new(0,-hy,0),
+        hp+Vector3.new(hx,0,0),
+        hp+Vector3.new(-hx,0,0),
+        hp+Vector3.new(0,0,hz),
+        hp+Vector3.new(0,0,-hz),
+        hp+Vector3.new(hx,hy,0),
+        hp+Vector3.new(-hx,hy,0),
+        hp+Vector3.new(hx,-hy,0),
+        hp+Vector3.new(-hx,-hy,0),
+        hp+Vector3.new(0,hy,hz),
+        hp+Vector3.new(0,hy,-hz),
+    }
+    if stickyIdx and cands[stickyIdx] then
+        local p=cands[stickyIdx]
+        for _,o in ipairs(origins) do
+            if hitsTargetStrict(o,p,char) then return p,head,stickyIdx end
+        end
+    end
+    for i,p in ipairs(cands) do
+        for _,o in ipairs(origins) do
+            if hitsTargetStrict(o,p,char) then return p,head,i end
+        end
+    end
+    return nil
+end
+
+local function bodyCandidatePoints(part)
+    local pos=part.Position
+    local sz=part.Size
+    local hx=sz.X*0.42
+    local hy=sz.Y*0.42
+    local hz=sz.Z*0.42
+    return {
+        pos+Vector3.new(0,-hy,0),
+        pos,
+        pos+Vector3.new(0,-hy*0.6,0),
+        pos+Vector3.new(0,-hy*0.3,0),
+        pos+Vector3.new(0, hy*0.5,0),
+        pos+Vector3.new(hx,-hy*0.6,0),
+        pos+Vector3.new(-hx,-hy*0.6,0),
+        pos+Vector3.new(0,-hy*0.6,hz),
+        pos+Vector3.new(0,-hy*0.6,-hz),
+        pos+Vector3.new(hx,-hy*0.3,0),
+        pos+Vector3.new(-hx,-hy*0.3,0),
+        pos+Vector3.new(0,-hy*0.3,hz),
+        pos+Vector3.new(0,-hy*0.3,-hz),
+    }
+end
+
+local function bodyPoint(char,origins,stickyIdx)
+    local function tryParts(list,idxBase)
+        for pi,tname in ipairs(list) do
+            local part=char:FindFirstChild(tname)
+            if part and part:IsA("BasePart") then
+                local cands=bodyCandidatePoints(part)
+                local base=idxBase+(pi-1)*100
+                if stickyIdx and stickyIdx>base and stickyIdx<=base+#cands then
+                    local p=cands[stickyIdx-base]
+                    for _,o in ipairs(origins) do
+                        if hitsTargetStrict(o,p,char) then return p,part,stickyIdx end
+                    end
+                end
+                for ci,p in ipairs(cands) do
+                    for _,o in ipairs(origins) do
+                        if hitsTargetStrict(o,p,char) then return p,part,base+ci end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+    local r1=tryParts({"UpperTorso","LowerTorso","Torso"},0)
+    if r1 then return r1 end
+    local r2=tryParts({"LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","LeftUpperArm","RightUpperArm","Left Arm","Right Arm"},500)
+    if r2 then return r2 end
+    local root=char:FindFirstChild("HumanoidRootPart")
+    if root and root:IsA("BasePart") then
+        local cands=bodyCandidatePoints(root)
+        for ci,p in ipairs(cands) do
+            for _,o in ipairs(origins) do
+                if hitsTargetStrict(o,p,char) then return p,root,1000+ci end
+            end
+        end
+    end
+    return nil
+end
+
+local function cachedHeadPoint(char,origins,stickyIdx)
+    local c=X.headCache[char]
+    local now=tick()
+    if c and now-c[2]<AimSettings.HeadCacheTTL then return c[1],c[3],c[4] end
+    local head=char:FindFirstChild("Head")
+    local p,part,idx=headPoint(char,head,origins,stickyIdx)
+    X.headCache[char]={p,now,part,idx}
+    return p,part,idx
+end
+
+local function cachedBodyPoint(char,origins,stickyIdx)
+    local c=X.bodyCache[char]
+    local now=tick()
+    if c and now-c[2]<AimSettings.HeadCacheTTL then return c[1],c[3],c[4] end
+    local p,part,idx=bodyPoint(char,origins,stickyIdx)
+    X.bodyCache[char]={p,now,part,idx}
+    return p,part,idx
+end
+
+local function bestPointForChar(char,origins,lock)
+    if AimSettings.AimBody=="Body" then
+        local bp,bpart,idx=cachedBodyPoint(char,origins,lock and lock.bodyIdx)
+        if bp then return bp,bpart,idx,"Body" end
+        return nil
+    else
+        local hp,hpart,idx=cachedHeadPoint(char,origins,lock and lock.headIdx)
+        if hp then return hp,hpart,idx,"Head" end
+        return nil
+    end
+end
+
+local function pickTarget(origins)
+    local m=tid(lp)
+    local myRoot=rt()
+    if not myRoot then return nil end
+    local best,bd=nil,math.huge
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p~=lp and ok(p,m) then
+            local char=p.Character
+            local root=char and char:FindFirstChild("HumanoidRootPart")
+            if root then
+                local hp=bestPointForChar(char,origins,nil)
+                if hp then
+                    local d=(root.Position-myRoot.Position).Magnitude
+                    local score=d
+                    if enemyHasSpecial(p) then score=score+10000 end
+                    if score<bd then best,bd=p,score end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function cown(on)
+    local cam=Workspace.CurrentCamera
+    if on then
+        if not X.co then X.co=true X.ct=cam.CameraType end
+        if cam.CameraType~=Enum.CameraType.Scriptable then cam.CameraType=Enum.CameraType.Scriptable end
+    elseif X.co then
+        X.co=false
+        cam.CameraType=X.ct or Enum.CameraType.Custom
+    end
+end
+
+local function lookLock(cam,tp)
+    if not cam or not tp then return end
+    local cpos=cam.CFrame.Position
+    if (tp-cpos).Magnitude<0.1 then return end
+    cam.CFrame=CFrame.lookAt(cpos,tp)
+end
+
+local function fcLock(tp)
+    local r,h=rt(),hm()
+    if not(r and h)then return end
+    if not X.lk then X.lk=true X.sa=h.AutoRotate end
+    if h.AutoRotate then h.AutoRotate=false end
+    local p=r.Position
+    local f=Vector3.new(tp.X,p.Y,tp.Z)
+    if(f-p).Magnitude<0.1 then return end
+    r.CFrame=CFrame.lookAt(p,f)
+end
+
+local function rel()
+    if not X.lk then return end
+    X.lk=false
+    local h=hm()
+    if h then h.AutoRotate=X.sa end
+end
+
+local function updateAim(dt)
+    local cam=Workspace.CurrentCamera
+    local origins=getOrigins()
+    if #origins==0 then
+        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0
+        X.Lock.headIdx=nil X.Lock.bodyIdx=nil
+        rel() cown(false)
+        return
+    end
+    local myChar=lp.Character
+    if not myChar or not alv(myChar) then
+        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0
+        X.Lock.headIdx=nil X.Lock.bodyIdx=nil
+        rel() cown(false)
+        return
+    end
+    local L=X.Lock
+    local now=tick()
+    local t=L.player
+    local currentPoint=nil
+    if t and t.Character and alv(t.Character) and ok(t,tid(lp)) then
+        local hp,part,idx,mode=bestPointForChar(t.Character,origins,L)
+        if hp then
+            currentPoint=hp
+            if mode=="Head" then L.headIdx=idx else L.bodyIdx=idx end
+            L.lastSeen=now
+        end
+    else
+        t=nil
+    end
+    if not currentPoint then
+        local nt=pickTarget(origins)
+        if not nt then
+            L.player=nil L.pos=nil L.lastSeen=0
+            L.headIdx=nil L.bodyIdx=nil
+            rel() cown(false)
+            return
+        end
+        t=nt
+        L.player=t
+        L.headIdx=nil
+        L.bodyIdx=nil
+        local hp,part,idx,mode=bestPointForChar(t.Character,origins,L)
+        if not hp then
+            rel() cown(false)
+            return
+        end
+        currentPoint=hp
+        if mode=="Head" then L.headIdx=idx else L.bodyIdx=idx end
+        L.lastSeen=now
+    end
+    L.pos=currentPoint
+    cown(true)
+    lookLock(cam,currentPoint)
+    fcLock(currentPoint)
+end
+
+local rageLastFire=0
+local function RagebotFire()
+    if not AimSettings.RagebotEnabled then return end
+    if tick()-rageLastFire<AimSettings.RagebotCooldown then return end
+    local p=X.Lock.player
+    if not p or not p.Character then return end
+    local char=p.Character
+    if not alv(char) then return end
+    if not FighterController or not FighterController.LocalFighter then return end
+    local lf=FighterController.LocalFighter
+    if not lf.EquippedItem then return end
+    if not Util or not startEnum then return end
+    local myRoot=rt()
+    if not myRoot then return end
+    local hp=X.Lock.pos
+    if not hp then return end
+    rageLastFire=tick()
+    local originPos=myRoot.Position+Vector3.new(0,1,0)
+    local aimCF=CFrame.lookAt(originPos,hp)
+    local head=char:FindFirstChild("Head")
+    local targetCF=head and head.CFrame or CFrame.new(hp)
+    local objSpace=targetCF:ToObjectSpace(CFrame.new(hp))
+    local camData={
+        [utf8.char(1)]={
+            [utf8.char(0)]=Util:EncodeCFrame(aimCF),
+            [utf8.char(1)]=Util:EncodeCFrame(targetCF),
+            [utf8.char(2)]=head or char:FindFirstChild("HumanoidRootPart") or char,
+            [utf8.char(3)]=Util:EncodeCFrame(objSpace)
+        }
+    }
+    pcall(function()
+        ReplicatedStorage.Remotes.Replication.Fighter.UseItem:FireServer(
+            lf.EquippedItem:Get("ObjectID"),startEnum,camData,nil)
+    end)
+end
+
+RunService:BindToRenderStep("CombatAimView",Enum.RenderPriority.Camera.Value-1,function(dt)
+    if not AimSettings.Aim and not X.co and not X.lk then return end
+    if AimSettings.Aim and alv(lp.Character) then
+        updateAim(dt)
+    else
+        rel() cown(false)
+    end
+end)
+
+addConn(RunService.Heartbeat:Connect(function()
+    if AimSettings.Aim then
+        for i=1,AimSettings.FireCallsPerFrame do
+            RagebotFire()
+        end
+    end
+end))
+
+addConn(lp.CharacterAdded:Connect(function()
+    X.Lock.player=nil
+    X.Lock.pos=nil
+    X.Lock.lastSeen=0
+    X.Lock.headIdx=nil
+    X.Lock.bodyIdx=nil
+    rel() cown(false)
+end))
+
+local function getAmmo(item)
+    if not item then return nil,nil end
+    local okv,val=pcall(function() return item:Get("Ammo") end)
+    local ammo=okv and val or (item.Data and item.Data.Ammo)
+    local maxAmmo=item.Info and item.Info.MaxAmmo
+    return ammo,maxAmmo
+end
+
+local function doAutoReload()
+    if Combat.reloading then return end
+    if not FighterController or not FighterController.LocalFighter then return end
+    local lf=FighterController.LocalFighter
+    local item=lf.EquippedItem
+    if not item then return end
+    Combat.reloading=true
+    Combat.reloadingItem=item
+    for _,m in ipairs({"Reload","ReloadWeapon","StartReload","ReloadGun","DoReload"}) do
+        if type(lf[m])=="function" then
+            if pcall(lf[m],lf) then break end
+        end
+    end
+    for _,m in ipairs({"Reload","StartReload","ReloadGun"}) do
+        if type(item[m])=="function" then
+            if pcall(item[m],item) then break end
+        end
+    end
+    task.spawn(function()
+        local deadline=tick()+3
+        while tick()<deadline do
+            if not Combat.alive or not Combat.reloading then return end
+            if lf.EquippedItem~=Combat.reloadingItem then break end
+            local ammo,maxAmmo=getAmmo(Combat.reloadingItem)
+            if ammo and maxAmmo and ammo>=maxAmmo then break end
+            task.wait(0.03)
+        end
+        local item2=Combat.reloadingItem
+        Combat.reloading=false
+        Combat.reloadingItem=nil
+        if not item2 then return end
+        if lf.EquippedItem~=item2 then return end
+        local slot=item2.Data and item2.Data.ItemIndex
+        if slot==1 or slot==2 then
+            pcall(lf.EquipItem,lf,slot==1 and 2 or 1)
+            task.wait(0.05)
+            pcall(lf.EquipItem,lf,slot)
+            Combat.swapCooldown=tick()+0.25
+        end
+    end)
+end
+
+local function tickAutoReload()
+    if not Combat.alive or not Combat.autoReloadEnabled then return end
+    if Combat.reloading then return end
+    if tick()<Combat.swapCooldown then return end
+    if not FighterController or not FighterController.LocalFighter then return end
+    local lf=FighterController.LocalFighter
+    local item=lf.EquippedItem
+    if not item then return end
+    local now=tick()
+    if now-Combat.lastReload<0.1 then return end
+    local ammo,maxAmmo=getAmmo(item)
+    if ammo and maxAmmo and ammo<=0 then
+        Combat.lastReload=now
+        doAutoReload()
+    end
+end
+
+addConn(RunService.Heartbeat:Connect(tickAutoReload))
+
+local CD_KEYS={
+    "ShootCooldown","BurstCooldown","AttackCooldown","HeavyAttackCooldown",
+    "SkillCooldown","AbilityCooldown","UseCooldown","Cooldown","CooldownTime",
+    "DashCooldown","FireCooldown","SpellCooldown",
+    "PrimaryCooldown","SecondaryCooldown","UltimateCooldown","SkillCd",
+    "AttackRate","FireRate","ShootRate","CooldownDuration",
+    "SlamCooldown","ChargeCooldown","BlinkCooldown","SpecialCooldown",
+    "MeleeCooldown","SwingCooldown","ComboCooldown","HitCooldown",
+    "BlockCooldown","ParryCooldown","DeflectCooldown","BlockDuration",
+    "HeavyCooldown","LightCooldown","RecoveryTime","CooldownEnd",
+    "ComboWindow","ComboReset","AttackDelay","ShootDelay","FireDelay",
+}
+local CD_SET={}
+for _,k in ipairs(CD_KEYS) do CD_SET[k]=true end
+
+local SEMI_KEYS={
+    "SemiAuto","IsSemiAuto","SingleShot","IsSingleShot","RequiresRelease",
+    "MustRelease","RequiresTriggerRelease","MustReleaseTrigger","SingleFire",
+    "IsSingleFire","NeedRelease","ReleaseToFire","MustClick","RequiresClick",
+    "ClickEachShot",
+}
+local SEMI_SET={}
+for _,k in ipairs(SEMI_KEYS) do SEMI_SET[k]=true end
+
+local AUTO_KEYS={
+    "AutoFire","IsAuto","HoldToFire","CanAutoFire","Automatic","FullAuto",
+}
+local AUTO_SET={}
+for _,k in ipairs(AUTO_KEYS) do AUTO_SET[k]=true end
+
+local WEAPON_METHODS={
+    "IsFullyAiming","CanFire","CanShoot","CanAttack","IsReady","CanUse",
+    "CanTrigger","CanSwing","CanCombo","CanHeavy","CanLight","IsOnCooldown","IsCooldown",
+}
+local WEAPON_TYPES={
+    "Gun","Melee","Sword","Knife","Katana","Axe","Hammer","Spear","Dagger",
+    "Tool","Weapon","Item","Scythe","Reaper","Staff","Wand","Bow","Halberd",
+    "Glaive","Cleaver","Machete","Whip","Flail","Club","Mace",
+}
+
+local function ncPatchTable(t)
+    if type(t)~="table" or Combat.patchedTables[t] then return end
+    Combat.patchedTables[t]=true
+    for k,v in pairs(t) do
+        if type(k)=="string" then
+            if type(v)=="number" and v>0 and CD_SET[k] then
+                local b=Combat.savedTables[t]
+                if not b then b={} Combat.savedTables[t]=b end
+                if b[k]==nil then b[k]=v end
+                t[k]=1e-18
+            elseif v==true and SEMI_SET[k] then
+                local b=Combat.savedTables[t]
+                if not b then b={} Combat.savedTables[t]=b end
+                if b[k]==nil then b[k]=v end
+                t[k]=false
+            elseif v==false and AUTO_SET[k] then
+                local b=Combat.savedTables[t]
+                if not b then b={} Combat.savedTables[t]=b end
+                if b[k]==nil then b[k]=v end
+                t[k]=true
+            end
+        end
+    end
+end
+
+local function ncPatchItem(item)
+    if type(item)~="table" then return end
+    Combat.patchedTables[item]=nil
+    ncPatchTable(item)
+    if type(item.Info)=="table" then
+        Combat.patchedTables[item.Info]=nil
+        ncPatchTable(item.Info)
+    end
+    if type(item.Data)=="table" then
+        Combat.patchedTables[item.Data]=nil
+        ncPatchTable(item.Data)
+    end
+end
+
+local function ncPatchLibrary()
+    local okv,il=pcall(function()
+        return require(ReplicatedStorage.Modules.ItemLibrary)
+    end)
+    if not okv or type(il)~="table" then return end
+    ncPatchTable(il)
+    if type(il.Items)=="table" then
+        for _,info in pairs(il.Items) do
+            if type(info)=="table" then ncPatchTable(info) end
+        end
+    end
+end
+
+local function ncHookWeaponType(name)
+    local key="wt_"..name
+    if Combat.hookedTypes[key] then return end
+    local okv,mod=pcall(function()
+        return require(lp.PlayerScripts.Modules.ItemTypes[name])
+    end)
+    if not okv or type(mod)~="table" then return end
+    Combat.hookedTypes[key]=true
+    for _,m in ipairs(WEAPON_METHODS) do
+        if type(mod[m])=="function" then
+            local orig=mod[m]
+            mod[m]=function(self,...)
+                if Combat.noCdEnabled then return true end
+                return orig(self,...)
+            end
+        end
+    end
+end
+
+local function ncHookAll()
+    for _,n in ipairs(WEAPON_TYPES) do
+        pcall(ncHookWeaponType,n)
+    end
+end
+
+local function ncGetFC()
+    if Combat.FC then return Combat.FC end
+    local okv,fc=pcall(function()
+        return require(lp.PlayerScripts:WaitForChild("Controllers"):WaitForChild("FighterController"))
+    end)
+    if okv then Combat.FC=fc end
+    return Combat.FC
+end
+
+local function ncRestore()
+    for t,b in pairs(Combat.savedTables) do
+        if type(t)=="table" then
+            for k,v in pairs(b) do
+                pcall(function() t[k]=v end)
+            end
+        end
+    end
+    Combat.savedTables={}
+    Combat.patchedTables=setmetatable({},{__mode="k"})
+end
+
+local function ncApply(state)
+    Combat.noCdEnabled=state
+    if state then
+        ncPatchLibrary()
+        local fc=ncGetFC()
+        if fc and fc.LocalFighter then
+            if fc.LocalFighter.EquippedItem then ncPatchItem(fc.LocalFighter.EquippedItem) end
+            if fc.LocalFighter.Items then
+                for _,it in ipairs(fc.LocalFighter.Items) do
+                    if type(it)=="table" then ncPatchItem(it) end
+                end
+            end
+        end
+    else
+        ncRestore()
+        Combat.lastEquipped=nil
+    end
+end
+
+ncHookAll()
+
+task.spawn(function()
+    task.wait(1)
+    if Combat.noCdEnabled then ncPatchLibrary() end
+end)
+
+task.spawn(function()
+    while Combat.alive do
+        task.wait(0.1)
+        if Combat.noCdEnabled then
+            local fc=ncGetFC()
+            if fc and fc.LocalFighter then
+                local cur=fc.LocalFighter.EquippedItem
+                if cur~=Combat.lastEquipped then
+                    Combat.lastEquipped=cur
+                    if cur then ncPatchItem(cur) end
+                end
+            end
+        end
+    end
+end)
+
+local function wrapNoOp(module,names)
+    if type(module)~="table" then return end
+    for _,name in ipairs(names) do
+        if type(module[name])=="function" and not module[name]._7xWrapped then
+            local orig=module[name]
+            local wrapper=function(self,...)
+                if Combat.noShakeEnabled then return end
+                return orig(self,...)
+            end
+            wrapper._7xWrapped=true
+            module[name]=wrapper
+        end
+    end
+end
+
+local function loadScreenFeature()
+    if Combat.featureLoaded then return true end
+    local okv,err=pcall(function()
+        local UtilMod=require(ReplicatedStorage.Modules:WaitForChild("Utility",5))
+        if UtilMod then
+            if type(UtilMod.PlayParticles)=="function" and not UtilMod.PlayParticles._7xWrapped then
+                local old=UtilMod.PlayParticles
+                local wrapper=function(s,p)
+                    if Combat.noMuzzleEnabled and p and p.Name=="_muzzle" then return end
+                    return old(s,p)
+                end
+                wrapper._7xWrapped=true
+                UtilMod.PlayParticles=wrapper
+            end
+            wrapNoOp(UtilMod,{"PlayCameraShake","ShakeCamera","CameraShake","Shake","PlayShake","ApplyRecoil","Recoil"})
+        end
+    end)
+    if not okv then
+        warn("[Combat] Utility 加載失敗: "..tostring(err))
+        return false
+    end
+    pcall(function()
+        local gun=require(lp.PlayerScripts.Modules.ItemTypes:WaitForChild("Gun",5))
+        if gun and type(gun)=="table" then
+            if type(gun.IsFullyAiming)=="function" and not gun.IsFullyAiming._7xWrapped then
+                local old=gun.IsFullyAiming
+                local wrapper=function(self,...)
+                    if Combat.noShakeEnabled then return true end
+                    return old(self,...)
+                end
+                wrapper._7xWrapped=true
+                gun.IsFullyAiming=wrapper
+            end
+            wrapNoOp(gun,{"Recoil","ApplyRecoil","Kick","PlayRecoil","Shake","CameraShake","AddRecoil","DoRecoil"})
+        end
+    end)
+    pcall(function()
+        local cc=require(lp.PlayerScripts.Controllers:WaitForChild("CameraController",5))
+        wrapNoOp(cc,{"Shake","AddShake","ApplyShake","Recoil","ApplyRecoil","Kick","AddRecoil","CameraShake"})
+    end)
+    Combat.featureLoaded=true
+    return true
+end
+
+local function shouldFreeze(track)
+    if not track then return false end
+    local pri=track.Priority
+    if pri==Enum.AnimationPriority.Action or pri==Enum.AnimationPriority.Action2 or pri==Enum.AnimationPriority.Action3 or pri==Enum.AnimationPriority.Action4 then
+        return true
+    end
+    return false
+end
+
+local function freezeTrack(track)
+    if not track then return end
+    pcall(function() track:Stop(0) end)
+end
+
+local function scanAnimator(animator)
+    if not animator then return end
+    for _,t in ipairs(animator:GetPlayingAnimationTracks()) do
+        if shouldFreeze(t) then freezeTrack(t) end
+    end
+end
+
+local function bindAnimator(animator)
+    if not animator or Combat.boundAnimators[animator] then return end
+    Combat.boundAnimators[animator]=true
+    local c=animator.AnimationPlayed:Connect(function(track)
+        if not Combat.noMuzzleEnabled then return end
+        if shouldFreeze(track) then freezeTrack(track) end
+    end)
+    table.insert(Combat.animatorConns,c)
+    scanAnimator(animator)
+end
+
+local function isViewmodel(d)
+    if not d then return false end
+    local n=d.Name
+    return n:find("Viewmodel")~=nil or n:find("ViewModel")~=nil or n:find(lp.Name)~=nil
+end
+
+local function scanViewmodels()
+    local char=lp.Character
+    if char then
+        local hum=char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            local animator=hum:FindFirstChildOfClass("Animator")
+            if animator then bindAnimator(animator) end
+        end
+    end
+    for _,d in ipairs(Workspace:GetDescendants()) do
+        if d:IsA("Animator") and isViewmodel(d.Parent) then
+            bindAnimator(d)
+        end
+    end
+end
+
+local function setHandFreeze(on)
+    if on then
+        scanViewmodels()
+    else
+        for _,c in ipairs(Combat.animatorConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(Combat.animatorConns)
+        Combat.boundAnimators=setmetatable({},{__mode="k"})
+    end
+end
+
+addConn(Workspace.DescendantAdded:Connect(function(d)
+    if not Combat.noMuzzleEnabled then return end
+    if d:IsA("Animator") and isViewmodel(d.Parent) then
+        bindAnimator(d)
+    end
+end))
+
+addConn(RunService.RenderStepped:Connect(function()
+    if not Combat.alive then return end
+    if Combat.noShakeEnabled then
+        local h=hm()
+        if h and h.CameraOffset~=Vector3.zero then
+            h.CameraOffset=Vector3.zero
+        end
+    end
+end))
+
+getgenv().CombatAimStart=function()
+    AimSettings.Aim=true
+    Combat.aimEnabled=true
+end
+
+getgenv().CombatAimStop=function()
+    AimSettings.Aim=false
+    Combat.aimEnabled=false
+    rel() cown(false)
+    X.Lock.player=nil
+    X.Lock.pos=nil
+    X.Lock.lastSeen=0
+    X.Lock.headIdx=nil
+    X.Lock.bodyIdx=nil
+end
+
+getgenv().CombatAimSetBody=function(mode)
+    if mode=="Head" or mode=="Body" then
+        AimSettings.AimBody=mode
+        X.headCache=setmetatable({},{__mode="k"})
+        X.bodyCache=setmetatable({},{__mode="k"})
+        X.Lock.player=nil
+        X.Lock.pos=nil
+        X.Lock.headIdx=nil
+        X.Lock.bodyIdx=nil
+        return true
+    end
+    return false
+end
+
+getgenv().CombatAimGetBody=function()
+    return AimSettings.AimBody
+end
+
+getgenv().CombatAutoReloadStart=function()
+    Combat.autoReloadEnabled=true
+end
+
+getgenv().CombatAutoReloadStop=function()
+    Combat.autoReloadEnabled=false
+    Combat.reloading=false
+    Combat.reloadingItem=nil
+end
+
+getgenv().CombatNoCdStart=function()
+    ncApply(true)
+end
+
+getgenv().CombatNoCdStop=function()
+    ncApply(false)
+end
+
+getgenv().CombatNoMuzzleStart=function()
+    if not loadScreenFeature() then return end
+    Combat.noMuzzleEnabled=true
+    setHandFreeze(true)
+end
+
+getgenv().CombatNoMuzzleStop=function()
+    Combat.noMuzzleEnabled=false
+    setHandFreeze(false)
+end
+
+getgenv().CombatNoShakeStart=function()
+    if not loadScreenFeature() then return end
+    Combat.noShakeEnabled=true
+end
+
+getgenv().CombatNoShakeStop=function()
+    Combat.noShakeEnabled=false
+    local h=hm()
+    if h and h.CameraOffset~=Vector3.zero then h.CameraOffset=Vector3.zero end
+end
+
+getgenv().AimScriptStart=getgenv().CombatAimStart
+getgenv().AimScriptStop=getgenv().CombatAimStop
+getgenv().AimScriptSetBody=getgenv().CombatAimSetBody
+getgenv().AimScriptGetBody=getgenv().CombatAimGetBody
+getgenv().AutoReloadStart=getgenv().CombatAutoReloadStart
+getgenv().AutoReloadStop=getgenv().CombatAutoReloadStop
+getgenv().NoCdStart=getgenv().CombatNoCdStart
+getgenv().NoCdStop=getgenv().CombatNoCdStop
+
+getgenv().CombatDestroy=function()
+    if not Combat.alive then return end
+    Combat.alive=false
+    pcall(getgenv().CombatAimStop)
+    pcall(getgenv().CombatAutoReloadStop)
+    pcall(getgenv().CombatNoCdStop)
+    pcall(getgenv().CombatNoMuzzleStop)
+    pcall(getgenv().CombatNoShakeStop)
+    pcall(function() RunService:UnbindFromRenderStep("CombatAimView") end)
+    clearConns()
+    getgenv().CombatAimStart=nil
+    getgenv().CombatAimStop=nil
+    getgenv().CombatAimSetBody=nil
+    getgenv().CombatAimGetBody=nil
+    getgenv().CombatAutoReloadStart=nil
+    getgenv().CombatAutoReloadStop=nil
+    getgenv().CombatNoCdStart=nil
+    getgenv().CombatNoCdStop=nil
+    getgenv().CombatNoMuzzleStart=nil
+    getgenv().CombatNoMuzzleStop=nil
+    getgenv().CombatNoShakeStart=nil
+    getgenv().CombatNoShakeStop=nil
+    getgenv().AimScriptStart=nil
+    getgenv().AimScriptStop=nil
+    getgenv().AimScriptSetBody=nil
+    getgenv().AimScriptGetBody=nil
+    getgenv().AutoReloadStart=nil
+    getgenv().AutoReloadStop=nil
+    getgenv().NoCdStart=nil
+    getgenv().NoCdStop=nil
+    getgenv().CombatDestroy=nil
+end
+
+warn("[Combat] loaded")
