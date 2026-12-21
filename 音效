@@ -38,6 +38,7 @@ local Sounds={
     ["雜魚（慎用）"]="rbxassetid://85561334306132",
 }
 local CustomSounds={}
+local HiddenSounds={}
 local SoundPool={}
 local SOUND_POOL_SIZE=6
 
@@ -358,6 +359,23 @@ Players.PlayerAdded:Connect(function(pl) pl.CharacterAdded:Connect(bindHitModel)
 
 getgenv().SoundPanelSettings=Settings
 
+getgenv().SoundSetHitNotifs=function(v)
+    Settings.HitNotifs=v and true or false
+end
+
+getgenv().SoundSetHitSounds=function(v)
+    Settings.HitSounds=v and true or false
+end
+
+getgenv().SoundSetKillSounds=function(v)
+    Settings.KillSounds=v and true or false
+end
+
+getgenv().SoundSetMuteAll=function(v)
+    Settings.MuteAllSound=v and true or false
+    toggleMuteAll(Settings.MuteAllSound)
+end
+
 getgenv().SoundPanelDestroy=function()
     if Settings.MuteAllSound then
         Settings.MuteAllSound=false
@@ -369,5 +387,9 @@ getgenv().SoundPanelDestroy=function()
     SoundPool={}
     pcall(function() hitNotifGui:Destroy() end)
     getgenv().SoundPanelSettings=nil
+    getgenv().SoundSetHitNotifs=nil
+    getgenv().SoundSetHitSounds=nil
+    getgenv().SoundSetKillSounds=nil
+    getgenv().SoundSetMuteAll=nil
     getgenv().SoundPanelDestroy=nil
 end
