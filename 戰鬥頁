@@ -20,6 +20,7 @@ local Combat={
     conns={},
     animatorConns={},
     boundAnimators=setmetatable({},{__mode="k"}),
+    wrapped=setmetatable({},{__mode="k"}),
     savedTables={},
     patchedTables=setmetatable({},{__mode="k"}),
     hookedTypes={},
@@ -761,13 +762,15 @@ end)
 local function wrapNoOp(module,names)
     if type(module)~="table" then return end
     for _,name in ipairs(names) do
-        if type(module[name])=="function" and not module[name]._7xWrapped then
-            local orig=module[name]
+        local fn=module[name]
+        if type(fn)=="function" and not Combat.wrapped[fn] then
+            local orig=fn
             local wrapper=function(self,...)
                 if Combat.noShakeEnabled then return end
                 return orig(self,...)
             end
-            wrapper._7xWrapped=true
+            Combat.wrapped[orig]=true
+            Combat.wrapped[wrapper]=true
             module[name]=wrapper
         end
     end
@@ -775,35 +778,35 @@ end
 
 local function loadScreenFeature()
     if Combat.featureLoaded then return true end
-    local okv,err=pcall(function()
+    pcall(function()
         local UtilMod=require(ReplicatedStorage.Modules:WaitForChild("Utility",5))
         if UtilMod then
-            if type(UtilMod.PlayParticles)=="function" and not UtilMod.PlayParticles._7xWrapped then
-                local old=UtilMod.PlayParticles
+            local fn=UtilMod.PlayParticles
+            if type(fn)=="function" and not Combat.wrapped[fn] then
+                local old=fn
                 local wrapper=function(s,p)
                     if Combat.noMuzzleEnabled and p and p.Name=="_muzzle" then return end
                     return old(s,p)
                 end
-                wrapper._7xWrapped=true
+                Combat.wrapped[old]=true
+                Combat.wrapped[wrapper]=true
                 UtilMod.PlayParticles=wrapper
             end
             wrapNoOp(UtilMod,{"PlayCameraShake","ShakeCamera","CameraShake","Shake","PlayShake","ApplyRecoil","Recoil"})
         end
     end)
-    if not okv then
-        warn("[Combat] Utility 加載失敗: "..tostring(err))
-        return false
-    end
     pcall(function()
         local gun=require(lp.PlayerScripts.Modules.ItemTypes:WaitForChild("Gun",5))
         if gun and type(gun)=="table" then
-            if type(gun.IsFullyAiming)=="function" and not gun.IsFullyAiming._7xWrapped then
-                local old=gun.IsFullyAiming
+            local fn=gun.IsFullyAiming
+            if type(fn)=="function" and not Combat.wrapped[fn] then
+                local old=fn
                 local wrapper=function(self,...)
                     if Combat.noShakeEnabled then return true end
                     return old(self,...)
                 end
-                wrapper._7xWrapped=true
+                Combat.wrapped[old]=true
+                Combat.wrapped[wrapper]=true
                 gun.IsFullyAiming=wrapper
             end
             wrapNoOp(gun,{"Recoil","ApplyRecoil","Kick","PlayRecoil","Shake","CameraShake","AddRecoil","DoRecoil"})
@@ -953,7 +956,7 @@ getgenv().CombatNoCdStop=function()
 end
 
 getgenv().CombatNoMuzzleStart=function()
-    if not loadScreenFeature() then return end
+    loadScreenFeature()
     Combat.noMuzzleEnabled=true
     setHandFreeze(true)
 end
@@ -964,7 +967,7 @@ getgenv().CombatNoMuzzleStop=function()
 end
 
 getgenv().CombatNoShakeStart=function()
-    if not loadScreenFeature() then return end
+    loadScreenFeature()
     Combat.noShakeEnabled=true
 end
 
