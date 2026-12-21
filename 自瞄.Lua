@@ -7,66 +7,70 @@ local Workspace=game:GetService("Workspace")
 local lp=Players.LocalPlayer
 local PlayerGui=lp:WaitForChild("PlayerGui")
 
-pcall(function() local o=CoreGui:FindFirstChild("AimCheck") if o then o:Destroy() end end)
-pcall(function() local o=PlayerGui:FindFirstChild("AimCheck") if o then o:Destroy() end end)
+pcall(function() local o=CoreGui:FindFirstChild("AimBodyUI") if o then o:Destroy() end end)
+pcall(function() local o=PlayerGui:FindFirstChild("AimBodyUI") if o then o:Destroy() end end)
 
 local gui=Instance.new("ScreenGui")
-gui.Name="AimCheck"
+gui.Name="AimBodyUI"
 gui.ResetOnSpawn=false
 gui.IgnoreGuiInset=true
-gui.DisplayOrder=2147483647
+gui.DisplayOrder=2147483646
 if not pcall(function() gui.Parent=CoreGui end) then gui.Parent=PlayerGui end
 
 local W=Color3.new(1,1,1)
 local BK=Color3.new(0,0,0)
 local ELc=Color3.fromRGB(34,34,34)
+local GR=Color3.fromRGB(150,150,150)
 
-local holder=Instance.new("Frame")
-holder.Size=UDim2.fromOffset(70,20)
-holder.Position=UDim2.new(1,-80,0,10)
-holder.BackgroundTransparency=1
-holder.Active=true
-holder.Parent=gui
+-- 頭/身切換按鈕
+local bodyBtn=Instance.new("TextButton")
+bodyBtn.Size=UDim2.fromOffset(34,22)
+bodyBtn.Position=UDim2.fromOffset(30,170)
+bodyBtn.BackgroundColor3=ELc
+bodyBtn.Text="頭"
+bodyBtn.TextColor3=W
+bodyBtn.TextSize=11
+bodyBtn.Font=Enum.Font.GothamBold
+bodyBtn.AutoButtonColor=false
+bodyBtn.BorderSizePixel=0
+bodyBtn.Active=true
+bodyBtn.Parent=gui
+Instance.new("UICorner",bodyBtn).CornerRadius=UDim.new(0,5)
 
-local box=Instance.new("TextButton")
-box.Size=UDim2.fromOffset(14,14)
-box.Position=UDim2.new(0,2,0.5,-7)
-box.BackgroundColor3=ELc
-box.Text=""
-box.TextColor3=BK
-box.TextSize=10
-box.Font=Enum.Font.GothamBold
-box.AutoButtonColor=false
-box.BorderSizePixel=0
-box.Parent=holder
-Instance.new("UICorner",box).CornerRadius=UDim.new(0,3)
+local bodyStroke=Instance.new("UIStroke")
+bodyStroke.Color=GR
+bodyStroke.Thickness=1
+bodyStroke.Transparency=0.5
+bodyStroke.Parent=bodyBtn
 
-local boxStroke=Instance.new("UIStroke")
-boxStroke.Color=Color3.fromRGB(150,150,150)
-boxStroke.Thickness=1
-boxStroke.Transparency=0.5
-boxStroke.Parent=box
-
-local label=Instance.new("TextLabel")
-label.Size=UDim2.new(1,-20,1,0)
-label.Position=UDim2.new(0,18,0,0)
-label.BackgroundTransparency=1
-label.Text="自瞄"
-label.TextColor3=W
-label.TextSize=11
-label.Font=Enum.Font.GothamBold
-label.TextXAlignment=Enum.TextXAlignment.Left
-label.Parent=holder
-
-local Util,EL,FighterController
-pcall(function() Util=require(ReplicatedStorage.Modules:WaitForChild("Utility")) end)
-pcall(function() EL=require(ReplicatedStorage.Modules:WaitForChild("EnumLibrary")) end)
-pcall(function() FighterController=require(lp.PlayerScripts:WaitForChild("Controllers"):WaitForChild("FighterController")) end)
-local startEnum
-if EL then pcall(function() startEnum=EL:ToEnum("StartShooting") end) end
+-- 拖動
+local dragging,moved,suppressClick=false,false,false
+local dragStart,startPos
+local dragConn1=bodyBtn.InputBegan:Connect(function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+        dragging=true; moved=false; suppressClick=false
+        dragStart=i.Position; startPos=bodyBtn.Position
+    end
+end)
+local dragConn2=U.InputChanged:Connect(function(i)
+    if not dragging then return end
+    if i.UserInputType~=Enum.UserInputType.MouseMovement and i.UserInputType~=Enum.UserInputType.Touch then return end
+    local d=i.Position-dragStart
+    if d.Magnitude<6 then return end
+    moved=true
+    bodyBtn.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
+end)
+local dragConn3=U.InputEnded:Connect(function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+        if moved then suppressClick=true end
+        moved=false
+        dragging=false
+    end
+end)
 
 local Settings={
     Aim=false,
+    AimBody="Head",           -- "Head" 或 "Body"
     AimIgnoreTeam=true,
     AimRange=1500,
     RagebotEnabled=true,
@@ -90,9 +94,15 @@ local X={
     headCache=setmetatable({},{__mode="k"}),
     bodyCache=setmetatable({},{__mode="k"}),
 }
-
 X.rq.FilterType=Enum.RaycastFilterType.Exclude
 X.rq.RespectCanCollide=false
+
+local Util,EL,FighterController
+pcall(function() Util=require(ReplicatedStorage.Modules:WaitForChild("Utility")) end)
+pcall(function() EL=require(ReplicatedStorage.Modules:WaitForChild("EnumLibrary")) end)
+pcall(function() FighterController=require(lp.PlayerScripts:WaitForChild("Controllers"):WaitForChild("FighterController")) end)
+local startEnum
+if EL then pcall(function() startEnum=EL:ToEnum("StartShooting") end) end
 
 local function hm() local c=lp.Character return c and c:FindFirstChildOfClass("Humanoid") end
 local function rt() local c=lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
@@ -104,15 +114,6 @@ local function alv(c)
         h.Died:Connect(function() X.dead[c]=true end)
     end
     return not X.dead[c] and h.Health>.001 and h:GetState()~=Enum.HumanoidStateType.Dead and c:IsDescendantOf(Workspace)
-end
-
-local function looksSpecialName(n)
-    if not n then return false end
-    local s=n:lower()
-    if s:find("katana",1,true) then return true end
-    if s:find("riot",1,true) then return true end
-    if s:find("shield",1,true) then return true end
-    return false
 end
 
 local function enemyHasSpecial(p)
@@ -192,9 +193,7 @@ local function getOrigins()
     local head=char:FindFirstChild("Head")
     local root=char:FindFirstChild("HumanoidRootPart")
     if head then table.insert(o,head.Position) end
-    if root then
-        table.insert(o,root.Position+Vector3.new(0,1.5,0))
-    end
+    if root then table.insert(o,root.Position+Vector3.new(0,1.5,0)) end
     return o
 end
 
@@ -221,7 +220,7 @@ local function getHeightOffset(head)
     return yOff
 end
 
--- 少量關鍵頭點：中心、補償、上、下、左右前後、四斜角
+-- 頭部多候選點（含高度補償）
 local function headPoint(char,head,origins)
     if not head or not head:IsA("BasePart") then return nil end
     local hp=head.Position
@@ -230,8 +229,6 @@ local function headPoint(char,head,origins)
     local hx=sz.X*0.42
     local hy=sz.Y*0.35
     local hz=sz.Z*0.42
-
-    -- 依序：補償中心 → 中心 → 上 → 下 → 左右 → 前後 → 斜角
     local cands={
         hp+Vector3.new(0,yOff,0),
         hp,
@@ -256,20 +253,73 @@ local function headPoint(char,head,origins)
     return nil
 end
 
+-- 身體多候選點（與頭部同樣的邊緣邏輯）
 local function bodyPoint(char,origins)
-    local order={"UpperTorso","LowerTorso","Torso","LeftUpperArm","RightUpperArm","Left Arm","Right Arm","LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","HumanoidRootPart"}
-    for _,name in ipairs(order) do
+    local torsoParts={"UpperTorso","LowerTorso","Torso"}
+    for _,tname in ipairs(torsoParts) do
+        local part=char:FindFirstChild(tname)
+        if part and part:IsA("BasePart") then
+            local pos=part.Position
+            local sz=part.Size
+            local hx=sz.X*0.42
+            local hy=sz.Y*0.35
+            local hz=sz.Z*0.42
+            local cands={
+                pos,
+                pos+Vector3.new(0,hy,0),
+                pos+Vector3.new(0,-hy,0),
+                pos+Vector3.new(hx,0,0),
+                pos+Vector3.new(-hx,0,0),
+                pos+Vector3.new(0,0,hz),
+                pos+Vector3.new(0,0,-hz),
+                pos+Vector3.new(hx,hy,0),
+                pos+Vector3.new(-hx,hy,0),
+                pos+Vector3.new(hx,-hy,0),
+                pos+Vector3.new(-hx,-hy,0),
+                pos+Vector3.new(0,hy,hz),
+                pos+Vector3.new(0,hy,-hz),
+            }
+            for _,p in ipairs(cands) do
+                for _,o in ipairs(origins) do
+                    if hitsTargetStrict(o,p,char) then return p,part end
+                end
+            end
+        end
+    end
+    local limbOrder={"LeftUpperArm","RightUpperArm","Left Arm","Right Arm","LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg"}
+    for _,name in ipairs(limbOrder) do
         local part=char:FindFirstChild(name)
         if part and part:IsA("BasePart") then
-            for _,o in ipairs(origins) do
-                if hitsTargetStrict(o,part.Position,char) then return part.Position,part end
+            local pos=part.Position
+            local sz=part.Size
+            local hx=sz.X*0.42
+            local hy=sz.Y*0.35
+            local hz=sz.Z*0.42
+            local cands={
+                pos,
+                pos+Vector3.new(0,hy,0),
+                pos+Vector3.new(0,-hy,0),
+                pos+Vector3.new(hx,0,0),
+                pos+Vector3.new(-hx,0,0),
+                pos+Vector3.new(0,0,hz),
+                pos+Vector3.new(0,0,-hz),
+            }
+            for _,p in ipairs(cands) do
+                for _,o in ipairs(origins) do
+                    if hitsTargetStrict(o,p,char) then return p,part end
+                end
             end
+        end
+    end
+    local root=char:FindFirstChild("HumanoidRootPart")
+    if root and root:IsA("BasePart") then
+        for _,o in ipairs(origins) do
+            if hitsTargetStrict(o,root.Position,char) then return root.Position,root end
         end
     end
     return nil
 end
 
--- 快取頭/身點，TTL 內重複使用
 local function cachedHeadPoint(char,origins)
     local c=X.headCache[char]
     local now=tick()
@@ -289,14 +339,23 @@ local function cachedBodyPoint(char,origins)
     return p,part
 end
 
+-- 依 AimBody 決定優先部位，另一部位作回退
 local function bestPointForChar(char,origins,allowBody)
-    local p,part=cachedHeadPoint(char,origins)
-    if p then return p,true end
-    if allowBody then
+    if Settings.AimBody=="Body" then
         local bp,bpart=cachedBodyPoint(char,origins)
         if bp then return bp,false end
+        local p,part=cachedHeadPoint(char,origins)
+        if p then return p,true end
+        return nil,false
+    else
+        local p,part=cachedHeadPoint(char,origins)
+        if p then return p,true end
+        if allowBody then
+            local bp,bpart=cachedBodyPoint(char,origins)
+            if bp then return bp,false end
+        end
+        return nil,false
     end
-    return nil,false
 end
 
 local function pickTarget(origins)
@@ -304,7 +363,7 @@ local function pickTarget(origins)
     local myRoot=rt()
     if not myRoot then return nil end
     local best,bd=nil,math.huge
-    local bestHeadOnly,bhd=nil,math.huge
+    local bestPreferred,bpd=nil,math.huge
     for _,p in ipairs(Players:GetPlayers()) do
         if p~=lp and ok(p,m) then
             local char=p.Character
@@ -315,14 +374,20 @@ local function pickTarget(origins)
                     local d=(root.Position-myRoot.Position).Magnitude
                     local score=d
                     if enemyHasSpecial(p) then score=score+10000 end
-                    if not isHead then score=score+5000 end
+                    local preferred
+                    if Settings.AimBody=="Body" then
+                        preferred=not isHead
+                    else
+                        preferred=isHead
+                    end
+                    if not preferred then score=score+5000 end
                     if score<bd then best,bd=p,score end
-                    if isHead and d<bhd then bestHeadOnly,bhd=p,d end
+                    if preferred and d<bpd then bestPreferred,bpd=p,d end
                 end
             end
         end
     end
-    if bestHeadOnly then return bestHeadOnly end
+    if bestPreferred then return bestPreferred end
     return best
 end
 
@@ -379,9 +444,12 @@ local function updateAim(dt)
     local L=X.Lock
     local now=tick()
     local t=L.player
-
-    local allowBody=not L.isBody or (now-L.lastBodyTime)<Settings.FallbackBody
-
+    local allowBody
+    if Settings.AimBody=="Body" then
+        allowBody=true
+    else
+        allowBody=not L.isBody or (now-L.lastBodyTime)<Settings.FallbackBody
+    end
     local currentPoint=nil
     local isBody=false
     if t and t.Character and alv(t.Character) and ok(t,tid(lp)) then
@@ -394,7 +462,6 @@ local function updateAim(dt)
     else
         t=nil
     end
-
     if not currentPoint then
         local nt=pickTarget(origins)
         if not nt then
@@ -413,13 +480,11 @@ local function updateAim(dt)
         isBody=not ih
         L.lastSeen=now
     end
-
     if isBody then
         if not L.isBody then L.isBody=true L.lastBodyTime=now end
     else
         L.isBody=false
     end
-
     L.pos=currentPoint
     cown(true)
     lookLock(cam,currentPoint)
@@ -443,7 +508,12 @@ local function RagebotFire()
     local origins=getOrigins()
     if #origins==0 then return end
     local now=tick()
-    local allowBody=not X.Lock.isBody or (now-X.Lock.lastBodyTime)<Settings.FallbackBody
+    local allowBody
+    if Settings.AimBody=="Body" then
+        allowBody=true
+    else
+        allowBody=not X.Lock.isBody or (now-X.Lock.lastBodyTime)<Settings.FallbackBody
+    end
     local hp,ih=bestPointForChar(char,origins,allowBody)
     if not hp then return end
     rageLastFire=tick()
@@ -466,6 +536,31 @@ local function RagebotFire()
     end)
 end
 
+-- 頭/身按鈕外觀
+local function refreshBodyBtn()
+    if Settings.AimBody=="Head" then
+        bodyBtn.Text="頭"
+        bodyBtn.BackgroundColor3=ELc
+        bodyBtn.TextColor3=W
+    else
+        bodyBtn.Text="身"
+        bodyBtn.BackgroundColor3=W
+        bodyBtn.TextColor3=BK
+    end
+end
+refreshBodyBtn()
+
+local actConn=bodyBtn.Activated:Connect(function()
+    if suppressClick then suppressClick=false return end
+    if Settings.AimBody=="Head" then
+        Settings.AimBody="Body"
+    else
+        Settings.AimBody="Head"
+    end
+    refreshBodyBtn()
+end)
+
+-- 主循環
 RunService:BindToRenderStep("AimView",Enum.RenderPriority.Camera.Value-1,function(dt)
     if not Settings.Aim and not X.co and not X.lk then return end
     if Settings.Aim and alv(lp.Character) then
@@ -475,7 +570,7 @@ RunService:BindToRenderStep("AimView",Enum.RenderPriority.Camera.Value-1,functio
     end
 end)
 
-RunService.Heartbeat:Connect(function()
+local hbConn=RunService.Heartbeat:Connect(function()
     if Settings.Aim then
         for i=1,Settings.FireCallsPerFrame do
             RagebotFire()
@@ -483,7 +578,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
-lp.CharacterAdded:Connect(function()
+local charAddedConn=lp.CharacterAdded:Connect(function()
     X.Lock.player=nil
     X.Lock.pos=nil
     X.Lock.lastSeen=0
@@ -491,55 +586,33 @@ lp.CharacterAdded:Connect(function()
     rel() cown(false)
 end)
 
-local function refreshBox()
-    if Settings.Aim then
-        box.BackgroundColor3=W
-        box.Text="✓"
-        box.TextColor3=BK
-        boxStroke.Color=W
-        boxStroke.Transparency=0
-    else
-        box.BackgroundColor3=ELc
-        box.Text=""
-        boxStroke.Color=Color3.fromRGB(150,150,150)
-        boxStroke.Transparency=0.5
-    end
+-- 對外接口（供開關腳本調用）
+getgenv().AimScriptStart=function()
+    Settings.Aim=true
 end
-refreshBox()
 
-box.MouseButton1Click:Connect(function()
-    Settings.Aim=not Settings.Aim
-    if not Settings.Aim then
-        rel() cown(false)
-        X.Lock.player=nil
-        X.Lock.pos=nil
-        X.Lock.lastSeen=0
-        X.Lock.isBody=false
-    end
-    refreshBox()
-end)
+getgenv().AimScriptStop=function()
+    Settings.Aim=false
+    rel() cown(false)
+    X.Lock.player=nil
+    X.Lock.pos=nil
+    X.Lock.lastSeen=0
+    X.Lock.isBody=false
+end
 
-local dragging,moved=false,false
-local dragStart,startPos
-holder.InputBegan:Connect(function(i)
-    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
-        dragging=true
-        moved=false
-        dragStart=i.Position
-        startPos=holder.Position
-    end
-end)
-U.InputChanged:Connect(function(i)
-    if not dragging then return end
-    if i.UserInputType~=Enum.UserInputType.MouseMovement and i.UserInputType~=Enum.UserInputType.Touch then return end
-    local d=i.Position-dragStart
-    if d.Magnitude<6 then return end
-    moved=true
-    holder.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
-end)
-U.InputEnded:Connect(function(i)
-    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
-        if moved then moved=false end
-        dragging=false
-    end
-end)
+getgenv().AimScriptDestroy=function()
+    Settings.Aim=false
+    pcall(function() RunService:UnbindFromRenderStep("AimView") end)
+    pcall(function() if hbConn then hbConn:Disconnect() end end)
+    pcall(function() if charAddedConn then charAddedConn:Disconnect() end end)
+    pcall(function() if dragConn1 then dragConn1:Disconnect() end end)
+    pcall(function() if dragConn2 then dragConn2:Disconnect() end end)
+    pcall(function() if dragConn3 then dragConn3:Disconnect() end end)
+    pcall(function() if actConn then actConn:Disconnect() end end)
+    pcall(function() gui:Destroy() end)
+    getgenv().AimScriptStart=nil
+    getgenv().AimScriptStop=nil
+    getgenv().AimScriptDestroy=nil
+end
+
+warn("[Aim] loaded")
