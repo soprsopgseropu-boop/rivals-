@@ -21,10 +21,10 @@ local BK=Color3.new(0,0,0)
 
 local S={
     enabled=false,
-    up=false,down=false,left=false,right=false,
-    ur=false,ul=false,dr=false,dl=false,
-    sur=false,sul=false,sdr=false,sdl=false,
-    dot=false,outline=true,ring=false,
+    up=true,down=true,left=true,right=true,
+    ur=true,ul=true,dr=true,dl=true,
+    sur=true,sul=true,sdr=true,sdl=true,
+    dot=true,outline=true,ring=true,
     ringSquare=false,ringSize=30,ringThick=2,ringRot=0,ringColor=W,
     cLen=12,cThick=2,cGap=6,cRot=0,cColor=W,
     xLen=10,xThick=2,xGap=6,xRot=0,xColor=W,
@@ -371,8 +371,8 @@ end
 getgenv().CrosshairSetExtra=function(t)
     S.extraComponents=t
 end
-getgenv().CrosshairReload=function()
-    updateCrosshair(0)
+getgenv().CrosshairUpdate=function(dt)
+    updateCrosshair(dt or 0)
 end
 getgenv().CrosshairDestroy=function()
     S.enabled=false
@@ -381,7 +381,7 @@ getgenv().CrosshairDestroy=function()
     getgenv().CrosshairSettings=nil
     getgenv().CrosshairSet=nil
     getgenv().CrosshairSetExtra=nil
-    getgenv().CrosshairReload=nil
+    getgenv().CrosshairUpdate=nil
     getgenv().CrosshairDestroy=nil
 end
 
