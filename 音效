@@ -9,10 +9,9 @@ local Debris=game:GetService("Debris")
 local lp=Players.LocalPlayer
 local PlayerGui=lp:WaitForChild("PlayerGui")
 
-pcall(function() local o=CoreGui:FindFirstChild("SoundPanel") if o then o:Destroy() end end)
-pcall(function() local o=PlayerGui:FindFirstChild("SoundPanel") if o then o:Destroy() end end)
-pcall(function() local o=CoreGui:FindFirstChild("himyoubabaHitNotifs") if o then o:Destroy() end end)
-pcall(function() local o=PlayerGui:FindFirstChild("himyoubabaHitNotifs") if o then o:Destroy() end end)
+if getgenv and getgenv().SoundPanelDestroy then
+    pcall(getgenv().SoundPanelDestroy)
+end
 
 local Settings={
     HitNotifs=false,
@@ -122,6 +121,13 @@ task.spawn(function()
     for _,sid in pairs(Sounds) do
         ensurePool(sid)
         task.wait(0.05)
+    end
+end)
+
+local lastShotTime=0
+U.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        lastShotTime=tick()
     end
 end)
 
@@ -251,13 +257,6 @@ task.spawn(function()
     end
 end)
 
-local lastShotTime=0
-U.InputBegan:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-        lastShotTime=tick()
-    end
-end)
-
 local notifParent=CoreGui
 if not pcall(function()
     local t=Instance.new("Folder")
@@ -358,23 +357,11 @@ end
 Players.PlayerAdded:Connect(function(pl) pl.CharacterAdded:Connect(bindHitModel) end)
 
 getgenv().SoundPanelSettings=Settings
-
-getgenv().SoundSetHitNotifs=function(v)
-    Settings.HitNotifs=v and true or false
-end
-
-getgenv().SoundSetHitSounds=function(v)
-    Settings.HitSounds=v and true or false
-end
-
-getgenv().SoundSetKillSounds=function(v)
-    Settings.KillSounds=v and true or false
-end
-
-getgenv().SoundSetMuteAll=function(v)
-    Settings.MuteAllSound=v and true or false
-    toggleMuteAll(Settings.MuteAllSound)
-end
+getgenv().SoundCustomSounds=CustomSounds
+getgenv().SoundHiddenSounds=HiddenSounds
+getgenv().SoundEnsurePool=ensurePool
+getgenv().SoundPlay=playSound
+getgenv().SoundToggleMuteAll=toggleMuteAll
 
 getgenv().SoundPanelDestroy=function()
     if Settings.MuteAllSound then
@@ -387,9 +374,12 @@ getgenv().SoundPanelDestroy=function()
     SoundPool={}
     pcall(function() hitNotifGui:Destroy() end)
     getgenv().SoundPanelSettings=nil
-    getgenv().SoundSetHitNotifs=nil
-    getgenv().SoundSetHitSounds=nil
-    getgenv().SoundSetKillSounds=nil
-    getgenv().SoundSetMuteAll=nil
+    getgenv().SoundCustomSounds=nil
+    getgenv().SoundHiddenSounds=nil
+    getgenv().SoundEnsurePool=nil
+    getgenv().SoundPlay=nil
+    getgenv().SoundToggleMuteAll=nil
     getgenv().SoundPanelDestroy=nil
 end
+
+warn("[SoundFeature] 已載入")
