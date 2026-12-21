@@ -1,3 +1,4 @@
+-- ========== 自瞄.Lua（完整功能脚本） ==========
 local Players=game:GetService("Players")
 local U=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
@@ -7,7 +8,7 @@ local lp=Players.LocalPlayer
 
 local Settings={
     Aim=false,
-    AimBody="Head",           -- "Head" 纯头 / "Body" 纯身
+    AimBody="Head",
     AimIgnoreTeam=true,
     AimRange=1500,
     RagebotEnabled=true,
@@ -25,7 +26,7 @@ local X={
     rq=RaycastParams.new(),
     co=false,ct=nil,
     lk=false,sa=true,
-    Lock={player=nil,pos=nil,lastSeen=0},
+    Lock={player=nil,pos=nil,lastSeen=0,headIdx=nil,bodyIdx=nil},
     specialCache=setmetatable({},{__mode="k"}),
     headCache=setmetatable({},{__mode="k"}),
     bodyCache=setmetatable({},{__mode="k"}),
@@ -156,8 +157,7 @@ local function getHeightOffset(head)
     return yOff
 end
 
--- ========== 头部候选（上方补偿优先） ==========
-local function headPoint(char,head,origins)
+local function headPoint(char,head,origins,stickyIdx)
     if not head or not head:IsA("BasePart") then return nil end
     local hp=head.Position
     local sz=head.Size
@@ -181,22 +181,26 @@ local function headPoint(char,head,origins)
         hp+Vector3.new(0,hy,hz),
         hp+Vector3.new(0,hy,-hz),
     }
-    for _,p in ipairs(cands) do
+    if stickyIdx and cands[stickyIdx] then
+        local p=cands[stickyIdx]
         for _,o in ipairs(origins) do
-            if hitsTargetStrict(o,p,char) then return p,head end
+            if hitsTargetStrict(o,p,char) then return p,head,stickyIdx end
+        end
+    end
+    for i,p in ipairs(cands) do
+        for _,o in ipairs(origins) do
+            if hitsTargetStrict(o,p,char) then return p,head,i end
         end
     end
     return nil
 end
 
--- ========== 身体候选（下方下压优先，与头部相反） ==========
 local function bodyCandidatePoints(part)
     local pos=part.Position
     local sz=part.Size
     local hx=sz.X*0.42
     local hy=sz.Y*0.42
     local hz=sz.Z*0.42
-    -- 先向下压（-hy），再中心，再往下半程，再上，再左右前后，最后斜角下方
     return {
         pos+Vector3.new(0,-hy,0),
         pos,
@@ -214,71 +218,71 @@ local function bodyCandidatePoints(part)
     }
 end
 
-local function bodyPoint(char,origins)
-    local torsoParts={"UpperTorso","LowerTorso","Torso"}
-    for _,tname in ipairs(torsoParts) do
-        local part=char:FindFirstChild(tname)
-        if part and part:IsA("BasePart") then
-            local cands=bodyCandidatePoints(part)
-            for _,p in ipairs(cands) do
-                for _,o in ipairs(origins) do
-                    if hitsTargetStrict(o,p,char) then return p,part end
+local function bodyPoint(char,origins,stickyIdx)
+    local function tryParts(list,idxBase)
+        for pi,tname in ipairs(list) do
+            local part=char:FindFirstChild(tname)
+            if part and part:IsA("BasePart") then
+                local cands=bodyCandidatePoints(part)
+                local base=idxBase+(pi-1)*100
+                if stickyIdx and stickyIdx>base and stickyIdx<=base+#cands then
+                    local p=cands[stickyIdx-base]
+                    for _,o in ipairs(origins) do
+                        if hitsTargetStrict(o,p,char) then return p,part,stickyIdx end
+                    end
+                end
+                for ci,p in ipairs(cands) do
+                    for _,o in ipairs(origins) do
+                        if hitsTargetStrict(o,p,char) then return p,part,base+ci end
+                    end
                 end
             end
         end
+        return nil
     end
-    local limbOrder={"LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","LeftUpperArm","RightUpperArm","Left Arm","Right Arm"}
-    for _,name in ipairs(limbOrder) do
-        local part=char:FindFirstChild(name)
-        if part and part:IsA("BasePart") then
-            local cands=bodyCandidatePoints(part)
-            for _,p in ipairs(cands) do
-                for _,o in ipairs(origins) do
-                    if hitsTargetStrict(o,p,char) then return p,part end
-                end
-            end
-        end
-    end
+    local r1=tryParts({"UpperTorso","LowerTorso","Torso"},0)
+    if r1 then return r1 end
+    local r2=tryParts({"LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","LeftUpperArm","RightUpperArm","Left Arm","Right Arm"},500)
+    if r2 then return r2 end
     local root=char:FindFirstChild("HumanoidRootPart")
     if root and root:IsA("BasePart") then
         local cands=bodyCandidatePoints(root)
-        for _,p in ipairs(cands) do
+        for ci,p in ipairs(cands) do
             for _,o in ipairs(origins) do
-                if hitsTargetStrict(o,p,char) then return p,root end
+                if hitsTargetStrict(o,p,char) then return p,root,1000+ci end
             end
         end
     end
     return nil
 end
 
-local function cachedHeadPoint(char,origins)
+local function cachedHeadPoint(char,origins,stickyIdx)
     local c=X.headCache[char]
     local now=tick()
-    if c and now-c[2]<Settings.HeadCacheTTL then return c[1],c[3] end
+    if c and now-c[2]<Settings.HeadCacheTTL then return c[1],c[3],c[4] end
     local head=char:FindFirstChild("Head")
-    local p,part=headPoint(char,head,origins)
-    X.headCache[char]={p,now,part}
-    return p,part
+    local p,part,idx=headPoint(char,head,origins,stickyIdx)
+    X.headCache[char]={p,now,part,idx}
+    return p,part,idx
 end
 
-local function cachedBodyPoint(char,origins)
+local function cachedBodyPoint(char,origins,stickyIdx)
     local c=X.bodyCache[char]
     local now=tick()
-    if c and now-c[2]<Settings.HeadCacheTTL then return c[1],c[3] end
-    local p,part=bodyPoint(char,origins)
-    X.bodyCache[char]={p,now,part}
-    return p,part
+    if c and now-c[2]<Settings.HeadCacheTTL then return c[1],c[3],c[4] end
+    local p,part,idx=bodyPoint(char,origins,stickyIdx)
+    X.bodyCache[char]={p,now,part,idx}
+    return p,part,idx
 end
 
--- 纯头 / 纯身二选一（不做交叉回退）
-local function bestPointForChar(char,origins)
+local function bestPointForChar(char,origins,lock)
     if Settings.AimBody=="Body" then
-        local bp= cachedBodyPoint(char,origins)
-        if bp then return bp end
+        local bp,bpart,idx=cachedBodyPoint(char,origins,lock and lock.bodyIdx)
+        if bp then return bp,bpart,idx,"Body" end
         return nil
     else
-        local hp= cachedHeadPoint(char,origins)
-        if hp then return hp end
+        local hp,hpart,idx=cachedHeadPoint(char,origins,lock and lock.headIdx)
+        if hp then return hp,hpart,idx,"Head" end
         return nil
     end
 end
@@ -293,7 +297,7 @@ local function pickTarget(origins)
             local char=p.Character
             local root=char and char:FindFirstChild("HumanoidRootPart")
             if root then
-                local hp=bestPointForChar(char,origins)
+                local hp=bestPointForChar(char,origins,nil)
                 if hp then
                     local d=(root.Position-myRoot.Position).Magnitude
                     local score=d
@@ -347,12 +351,14 @@ local function updateAim(dt)
     local origins=getOrigins()
     if #origins==0 then
         X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0
+        X.Lock.headIdx=nil X.Lock.bodyIdx=nil
         rel() cown(false)
         return
     end
     local myChar=lp.Character
     if not myChar or not alv(myChar) then
         X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0
+        X.Lock.headIdx=nil X.Lock.bodyIdx=nil
         rel() cown(false)
         return
     end
@@ -361,9 +367,10 @@ local function updateAim(dt)
     local t=L.player
     local currentPoint=nil
     if t and t.Character and alv(t.Character) and ok(t,tid(lp)) then
-        local hp=bestPointForChar(t.Character,origins)
+        local hp,part,idx,mode=bestPointForChar(t.Character,origins,L)
         if hp then
             currentPoint=hp
+            if mode=="Head" then L.headIdx=idx else L.bodyIdx=idx end
             L.lastSeen=now
         end
     else
@@ -373,17 +380,21 @@ local function updateAim(dt)
         local nt=pickTarget(origins)
         if not nt then
             L.player=nil L.pos=nil L.lastSeen=0
+            L.headIdx=nil L.bodyIdx=nil
             rel() cown(false)
             return
         end
         t=nt
         L.player=t
-        local hp=bestPointForChar(t.Character,origins)
+        L.headIdx=nil
+        L.bodyIdx=nil
+        local hp,part,idx,mode=bestPointForChar(t.Character,origins,L)
         if not hp then
             rel() cown(false)
             return
         end
         currentPoint=hp
+        if mode=="Head" then L.headIdx=idx else L.bodyIdx=idx end
         L.lastSeen=now
     end
     L.pos=currentPoint
@@ -406,9 +417,7 @@ local function RagebotFire()
     if not Util or not startEnum then return end
     local myRoot=rt()
     if not myRoot then return end
-    local origins=getOrigins()
-    if #origins==0 then return end
-    local hp=bestPointForChar(char,origins)
+    local hp=X.Lock.pos
     if not hp then return end
     rageLastFire=tick()
     local originPos=myRoot.Position+Vector3.new(0,1,0)
@@ -451,10 +460,11 @@ local charAddedConn=lp.CharacterAdded:Connect(function()
     X.Lock.player=nil
     X.Lock.pos=nil
     X.Lock.lastSeen=0
+    X.Lock.headIdx=nil
+    X.Lock.bodyIdx=nil
     rel() cown(false)
 end)
 
--- ===== 对外接口 =====
 getgenv().AimScriptStart=function()
     Settings.Aim=true
 end
@@ -465,6 +475,8 @@ getgenv().AimScriptStop=function()
     X.Lock.player=nil
     X.Lock.pos=nil
     X.Lock.lastSeen=0
+    X.Lock.headIdx=nil
+    X.Lock.bodyIdx=nil
 end
 
 getgenv().AimScriptSetBody=function(mode)
@@ -474,6 +486,8 @@ getgenv().AimScriptSetBody=function(mode)
         X.bodyCache=setmetatable({},{__mode="k"})
         X.Lock.player=nil
         X.Lock.pos=nil
+        X.Lock.headIdx=nil
+        X.Lock.bodyIdx=nil
         return true
     end
     return false
