@@ -2,75 +2,12 @@ local Players=game:GetService("Players")
 local U=game:GetService("UserInputService")
 local RunService=game:GetService("RunService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
-local CoreGui=game:GetService("CoreGui")
 local Workspace=game:GetService("Workspace")
 local lp=Players.LocalPlayer
-local PlayerGui=lp:WaitForChild("PlayerGui")
-
-pcall(function() local o=CoreGui:FindFirstChild("AimBodyUI") if o then o:Destroy() end end)
-pcall(function() local o=PlayerGui:FindFirstChild("AimBodyUI") if o then o:Destroy() end end)
-
-local gui=Instance.new("ScreenGui")
-gui.Name="AimBodyUI"
-gui.ResetOnSpawn=false
-gui.IgnoreGuiInset=true
-gui.DisplayOrder=2147483646
-if not pcall(function() gui.Parent=CoreGui end) then gui.Parent=PlayerGui end
-
-local W=Color3.new(1,1,1)
-local BK=Color3.new(0,0,0)
-local ELc=Color3.fromRGB(34,34,34)
-local GR=Color3.fromRGB(150,150,150)
-
--- 頭/身切換按鈕
-local bodyBtn=Instance.new("TextButton")
-bodyBtn.Size=UDim2.fromOffset(34,22)
-bodyBtn.Position=UDim2.fromOffset(30,170)
-bodyBtn.BackgroundColor3=ELc
-bodyBtn.Text="頭"
-bodyBtn.TextColor3=W
-bodyBtn.TextSize=11
-bodyBtn.Font=Enum.Font.GothamBold
-bodyBtn.AutoButtonColor=false
-bodyBtn.BorderSizePixel=0
-bodyBtn.Active=true
-bodyBtn.Parent=gui
-Instance.new("UICorner",bodyBtn).CornerRadius=UDim.new(0,5)
-
-local bodyStroke=Instance.new("UIStroke")
-bodyStroke.Color=GR
-bodyStroke.Thickness=1
-bodyStroke.Transparency=0.5
-bodyStroke.Parent=bodyBtn
-
--- 拖動
-local dragging,moved,suppressClick=false,false,false
-local dragStart,startPos
-local dragConn1=bodyBtn.InputBegan:Connect(function(i)
-    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
-        dragging=true; moved=false; suppressClick=false
-        dragStart=i.Position; startPos=bodyBtn.Position
-    end
-end)
-local dragConn2=U.InputChanged:Connect(function(i)
-    if not dragging then return end
-    if i.UserInputType~=Enum.UserInputType.MouseMovement and i.UserInputType~=Enum.UserInputType.Touch then return end
-    local d=i.Position-dragStart
-    if d.Magnitude<6 then return end
-    moved=true
-    bodyBtn.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
-end)
-local dragConn3=U.InputEnded:Connect(function(i)
-    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
-        if moved then suppressClick=true end
-        moved=false
-        dragging=false
-    end
-end)
 
 local Settings={
     Aim=false,
-    AimBody="Head",           -- "Head" 或 "Body"
+    AimBody="Head",           -- "Head" 纯头 / "Body" 纯身
     AimIgnoreTeam=true,
     AimRange=1500,
     RagebotEnabled=true,
@@ -78,7 +15,6 @@ local Settings={
     FireCallsPerFrame=3,
     HeightComp=0.35,
     HeightCompMax=0.42,
-    FallbackBody=0.5,
     HeadCacheTTL=0.04,
 }
 
@@ -89,7 +25,7 @@ local X={
     rq=RaycastParams.new(),
     co=false,ct=nil,
     lk=false,sa=true,
-    Lock={player=nil,pos=nil,lastSeen=0,isBody=false,lastBodyTime=0},
+    Lock={player=nil,pos=nil,lastSeen=0},
     specialCache=setmetatable({},{__mode="k"}),
     headCache=setmetatable({},{__mode="k"}),
     bodyCache=setmetatable({},{__mode="k"}),
@@ -220,7 +156,7 @@ local function getHeightOffset(head)
     return yOff
 end
 
--- 頭部多候選點（含高度補償）
+-- ========== 头部候选（上方补偿优先） ==========
 local function headPoint(char,head,origins)
     if not head or not head:IsA("BasePart") then return nil end
     local hp=head.Position
@@ -253,32 +189,37 @@ local function headPoint(char,head,origins)
     return nil
 end
 
--- 身體多候選點（與頭部同樣的邊緣邏輯）
+-- ========== 身体候选（下方下压优先，与头部相反） ==========
+local function bodyCandidatePoints(part)
+    local pos=part.Position
+    local sz=part.Size
+    local hx=sz.X*0.42
+    local hy=sz.Y*0.42
+    local hz=sz.Z*0.42
+    -- 先向下压（-hy），再中心，再往下半程，再上，再左右前后，最后斜角下方
+    return {
+        pos+Vector3.new(0,-hy,0),
+        pos,
+        pos+Vector3.new(0,-hy*0.6,0),
+        pos+Vector3.new(0,-hy*0.3,0),
+        pos+Vector3.new(0, hy*0.5,0),
+        pos+Vector3.new(hx,-hy*0.6,0),
+        pos+Vector3.new(-hx,-hy*0.6,0),
+        pos+Vector3.new(0,-hy*0.6,hz),
+        pos+Vector3.new(0,-hy*0.6,-hz),
+        pos+Vector3.new(hx,-hy*0.3,0),
+        pos+Vector3.new(-hx,-hy*0.3,0),
+        pos+Vector3.new(0,-hy*0.3,hz),
+        pos+Vector3.new(0,-hy*0.3,-hz),
+    }
+end
+
 local function bodyPoint(char,origins)
     local torsoParts={"UpperTorso","LowerTorso","Torso"}
     for _,tname in ipairs(torsoParts) do
         local part=char:FindFirstChild(tname)
         if part and part:IsA("BasePart") then
-            local pos=part.Position
-            local sz=part.Size
-            local hx=sz.X*0.42
-            local hy=sz.Y*0.35
-            local hz=sz.Z*0.42
-            local cands={
-                pos,
-                pos+Vector3.new(0,hy,0),
-                pos+Vector3.new(0,-hy,0),
-                pos+Vector3.new(hx,0,0),
-                pos+Vector3.new(-hx,0,0),
-                pos+Vector3.new(0,0,hz),
-                pos+Vector3.new(0,0,-hz),
-                pos+Vector3.new(hx,hy,0),
-                pos+Vector3.new(-hx,hy,0),
-                pos+Vector3.new(hx,-hy,0),
-                pos+Vector3.new(-hx,-hy,0),
-                pos+Vector3.new(0,hy,hz),
-                pos+Vector3.new(0,hy,-hz),
-            }
+            local cands=bodyCandidatePoints(part)
             for _,p in ipairs(cands) do
                 for _,o in ipairs(origins) do
                     if hitsTargetStrict(o,p,char) then return p,part end
@@ -286,24 +227,11 @@ local function bodyPoint(char,origins)
             end
         end
     end
-    local limbOrder={"LeftUpperArm","RightUpperArm","Left Arm","Right Arm","LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg"}
+    local limbOrder={"LeftUpperLeg","RightUpperLeg","Left Leg","Right Leg","LeftUpperArm","RightUpperArm","Left Arm","Right Arm"}
     for _,name in ipairs(limbOrder) do
         local part=char:FindFirstChild(name)
         if part and part:IsA("BasePart") then
-            local pos=part.Position
-            local sz=part.Size
-            local hx=sz.X*0.42
-            local hy=sz.Y*0.35
-            local hz=sz.Z*0.42
-            local cands={
-                pos,
-                pos+Vector3.new(0,hy,0),
-                pos+Vector3.new(0,-hy,0),
-                pos+Vector3.new(hx,0,0),
-                pos+Vector3.new(-hx,0,0),
-                pos+Vector3.new(0,0,hz),
-                pos+Vector3.new(0,0,-hz),
-            }
+            local cands=bodyCandidatePoints(part)
             for _,p in ipairs(cands) do
                 for _,o in ipairs(origins) do
                     if hitsTargetStrict(o,p,char) then return p,part end
@@ -313,8 +241,11 @@ local function bodyPoint(char,origins)
     end
     local root=char:FindFirstChild("HumanoidRootPart")
     if root and root:IsA("BasePart") then
-        for _,o in ipairs(origins) do
-            if hitsTargetStrict(o,root.Position,char) then return root.Position,root end
+        local cands=bodyCandidatePoints(root)
+        for _,p in ipairs(cands) do
+            for _,o in ipairs(origins) do
+                if hitsTargetStrict(o,p,char) then return p,root end
+            end
         end
     end
     return nil
@@ -339,22 +270,16 @@ local function cachedBodyPoint(char,origins)
     return p,part
 end
 
--- 依 AimBody 決定優先部位，另一部位作回退
-local function bestPointForChar(char,origins,allowBody)
+-- 纯头 / 纯身二选一（不做交叉回退）
+local function bestPointForChar(char,origins)
     if Settings.AimBody=="Body" then
-        local bp,bpart=cachedBodyPoint(char,origins)
-        if bp then return bp,false end
-        local p,part=cachedHeadPoint(char,origins)
-        if p then return p,true end
-        return nil,false
+        local bp= cachedBodyPoint(char,origins)
+        if bp then return bp end
+        return nil
     else
-        local p,part=cachedHeadPoint(char,origins)
-        if p then return p,true end
-        if allowBody then
-            local bp,bpart=cachedBodyPoint(char,origins)
-            if bp then return bp,false end
-        end
-        return nil,false
+        local hp= cachedHeadPoint(char,origins)
+        if hp then return hp end
+        return nil
     end
 end
 
@@ -363,31 +288,21 @@ local function pickTarget(origins)
     local myRoot=rt()
     if not myRoot then return nil end
     local best,bd=nil,math.huge
-    local bestPreferred,bpd=nil,math.huge
     for _,p in ipairs(Players:GetPlayers()) do
         if p~=lp and ok(p,m) then
             local char=p.Character
             local root=char and char:FindFirstChild("HumanoidRootPart")
             if root then
-                local hp,isHead=bestPointForChar(char,origins,true)
+                local hp=bestPointForChar(char,origins)
                 if hp then
                     local d=(root.Position-myRoot.Position).Magnitude
                     local score=d
                     if enemyHasSpecial(p) then score=score+10000 end
-                    local preferred
-                    if Settings.AimBody=="Body" then
-                        preferred=not isHead
-                    else
-                        preferred=isHead
-                    end
-                    if not preferred then score=score+5000 end
                     if score<bd then best,bd=p,score end
-                    if preferred and d<bpd then bestPreferred,bpd=p,d end
                 end
             end
         end
     end
-    if bestPreferred then return bestPreferred end
     return best
 end
 
@@ -431,32 +346,24 @@ local function updateAim(dt)
     local cam=Workspace.CurrentCamera
     local origins=getOrigins()
     if #origins==0 then
-        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0 X.Lock.isBody=false
+        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0
         rel() cown(false)
         return
     end
     local myChar=lp.Character
     if not myChar or not alv(myChar) then
-        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0 X.Lock.isBody=false
+        X.Lock.player=nil X.Lock.pos=nil X.Lock.lastSeen=0
         rel() cown(false)
         return
     end
     local L=X.Lock
     local now=tick()
     local t=L.player
-    local allowBody
-    if Settings.AimBody=="Body" then
-        allowBody=true
-    else
-        allowBody=not L.isBody or (now-L.lastBodyTime)<Settings.FallbackBody
-    end
     local currentPoint=nil
-    local isBody=false
     if t and t.Character and alv(t.Character) and ok(t,tid(lp)) then
-        local hp,ih=bestPointForChar(t.Character,origins,allowBody)
+        local hp=bestPointForChar(t.Character,origins)
         if hp then
             currentPoint=hp
-            isBody=not ih
             L.lastSeen=now
         end
     else
@@ -465,25 +372,19 @@ local function updateAim(dt)
     if not currentPoint then
         local nt=pickTarget(origins)
         if not nt then
-            L.player=nil L.pos=nil L.lastSeen=0 L.isBody=false
+            L.player=nil L.pos=nil L.lastSeen=0
             rel() cown(false)
             return
         end
         t=nt
         L.player=t
-        local hp,ih=bestPointForChar(t.Character,origins,true)
+        local hp=bestPointForChar(t.Character,origins)
         if not hp then
             rel() cown(false)
             return
         end
         currentPoint=hp
-        isBody=not ih
         L.lastSeen=now
-    end
-    if isBody then
-        if not L.isBody then L.isBody=true L.lastBodyTime=now end
-    else
-        L.isBody=false
     end
     L.pos=currentPoint
     cown(true)
@@ -507,14 +408,7 @@ local function RagebotFire()
     if not myRoot then return end
     local origins=getOrigins()
     if #origins==0 then return end
-    local now=tick()
-    local allowBody
-    if Settings.AimBody=="Body" then
-        allowBody=true
-    else
-        allowBody=not X.Lock.isBody or (now-X.Lock.lastBodyTime)<Settings.FallbackBody
-    end
-    local hp,ih=bestPointForChar(char,origins,allowBody)
+    local hp=bestPointForChar(char,origins)
     if not hp then return end
     rageLastFire=tick()
     local originPos=myRoot.Position+Vector3.new(0,1,0)
@@ -536,31 +430,6 @@ local function RagebotFire()
     end)
 end
 
--- 頭/身按鈕外觀
-local function refreshBodyBtn()
-    if Settings.AimBody=="Head" then
-        bodyBtn.Text="頭"
-        bodyBtn.BackgroundColor3=ELc
-        bodyBtn.TextColor3=W
-    else
-        bodyBtn.Text="身"
-        bodyBtn.BackgroundColor3=W
-        bodyBtn.TextColor3=BK
-    end
-end
-refreshBodyBtn()
-
-local actConn=bodyBtn.Activated:Connect(function()
-    if suppressClick then suppressClick=false return end
-    if Settings.AimBody=="Head" then
-        Settings.AimBody="Body"
-    else
-        Settings.AimBody="Head"
-    end
-    refreshBodyBtn()
-end)
-
--- 主循環
 RunService:BindToRenderStep("AimView",Enum.RenderPriority.Camera.Value-1,function(dt)
     if not Settings.Aim and not X.co and not X.lk then return end
     if Settings.Aim and alv(lp.Character) then
@@ -582,11 +451,10 @@ local charAddedConn=lp.CharacterAdded:Connect(function()
     X.Lock.player=nil
     X.Lock.pos=nil
     X.Lock.lastSeen=0
-    X.Lock.isBody=false
     rel() cown(false)
 end)
 
--- 對外接口（供開關腳本調用）
+-- ===== 对外接口 =====
 getgenv().AimScriptStart=function()
     Settings.Aim=true
 end
@@ -597,7 +465,22 @@ getgenv().AimScriptStop=function()
     X.Lock.player=nil
     X.Lock.pos=nil
     X.Lock.lastSeen=0
-    X.Lock.isBody=false
+end
+
+getgenv().AimScriptSetBody=function(mode)
+    if mode=="Head" or mode=="Body" then
+        Settings.AimBody=mode
+        X.headCache=setmetatable({},{__mode="k"})
+        X.bodyCache=setmetatable({},{__mode="k"})
+        X.Lock.player=nil
+        X.Lock.pos=nil
+        return true
+    end
+    return false
+end
+
+getgenv().AimScriptGetBody=function()
+    return Settings.AimBody
 end
 
 getgenv().AimScriptDestroy=function()
@@ -605,13 +488,10 @@ getgenv().AimScriptDestroy=function()
     pcall(function() RunService:UnbindFromRenderStep("AimView") end)
     pcall(function() if hbConn then hbConn:Disconnect() end end)
     pcall(function() if charAddedConn then charAddedConn:Disconnect() end end)
-    pcall(function() if dragConn1 then dragConn1:Disconnect() end end)
-    pcall(function() if dragConn2 then dragConn2:Disconnect() end end)
-    pcall(function() if dragConn3 then dragConn3:Disconnect() end end)
-    pcall(function() if actConn then actConn:Disconnect() end end)
-    pcall(function() gui:Destroy() end)
     getgenv().AimScriptStart=nil
     getgenv().AimScriptStop=nil
+    getgenv().AimScriptSetBody=nil
+    getgenv().AimScriptGetBody=nil
     getgenv().AimScriptDestroy=nil
 end
 
