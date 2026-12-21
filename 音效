@@ -1,12 +1,18 @@
 local Players=game:GetService("Players")
 local U=game:GetService("UserInputService")
-local Debris=game:GetService("Debris")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
 local CoreGui=game:GetService("CoreGui")
 local Workspace=game:GetService("Workspace")
-local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local Lighting=game:GetService("Lighting")
 local SoundService=game:GetService("SoundService")
+local Debris=game:GetService("Debris")
 local lp=Players.LocalPlayer
 local PlayerGui=lp:WaitForChild("PlayerGui")
+
+pcall(function() local o=CoreGui:FindFirstChild("SoundPanel") if o then o:Destroy() end end)
+pcall(function() local o=PlayerGui:FindFirstChild("SoundPanel") if o then o:Destroy() end end)
+pcall(function() local o=CoreGui:FindFirstChild("himyoubabaHitNotifs") if o then o:Destroy() end end)
+pcall(function() local o=PlayerGui:FindFirstChild("himyoubabaHitNotifs") if o then o:Destroy() end end)
 
 local Settings={
     HitNotifs=false,
@@ -19,6 +25,7 @@ local Settings={
     KillSoundVolume=50,
     SoundName="",
     SoundID="",
+    MuteAllSound=false,
 }
 
 local Sounds={
@@ -31,6 +38,7 @@ local Sounds={
     ["雜魚（慎用）"]="rbxassetid://85561334306132",
 }
 local CustomSounds={}
+local HiddenSounds={}
 local SoundPool={}
 local SOUND_POOL_SIZE=6
 
@@ -149,18 +157,113 @@ task.spawn(function()
     if vm and type(vm.PlayHitmarkerSound)=="function" then
         local orig=vm.PlayHitmarkerSound
         vm.PlayHitmarkerSound=function(self,...)
-            if Settings.HitSounds then
-                playSound(Settings.SelectedHitSound,Settings.SoundID,Settings.HitSoundVolume)
-            end
+            lastShotTime=tick()
+            if Settings.HitSounds then playSound(Settings.SelectedHitSound,Settings.SoundID,Settings.HitSoundVolume) end
             return orig(self,...)
         end
         hitmarkerHooked=true
     end
 end)
 
-pcall(function() local old=CoreGui:FindFirstChild("himyoubabaHitNotifs") if old then old:Destroy() end end)
+local MutedSounds={}
+local MutedDevices={}
+local muteConns={}
+local function isAudio(v)
+    local cls=v.ClassName
+    return cls=="Sound" or cls=="AudioPlayer" or cls=="AudioDeviceOutput" or cls=="AudioFader" or cls=="SoundGroup" or cls=="AudioEmitter"
+end
+local function muteOneObject(v)
+    if not isAudio(v) then return end
+    if v.Name=="7X_SoundCache" then return end
+    if v:IsA("Sound") then
+        if MutedSounds[v]==nil then MutedSounds[v]=v.Volume end
+        v.Volume=0
+    else
+        if MutedDevices[v]==nil then
+            local ok,vol=pcall(function() return v.Volume end)
+            MutedDevices[v]=ok and vol or 1
+        end
+        pcall(function() v.Volume=0 end)
+    end
+end
+local function restoreOneObject(v,vol)
+    if not v.Parent then return end
+    pcall(function() v.Volume=vol end)
+end
+local function scanMute(root)
+    if not root then return end
+    local ok,list=pcall(function() return root:GetDescendants() end)
+    if not ok or type(list)~="table" then return end
+    for _,v in ipairs(list) do
+        if isAudio(v) then pcall(muteOneObject,v) end
+    end
+end
+local function connectMuteRoot(root)
+    if not root then return end
+    local c=root.DescendantAdded:Connect(function(d)
+        if Settings.MuteAllSound and isAudio(d) then pcall(muteOneObject,d) end
+    end)
+    table.insert(muteConns,c)
+end
+local function connectMuteChar(char)
+    if not char then return end
+    scanMute(char)
+    local c=char.DescendantAdded:Connect(function(d)
+        if Settings.MuteAllSound and isAudio(d) then pcall(muteOneObject,d) end
+    end)
+    table.insert(muteConns,c)
+end
+local function toggleMuteAll(mute)
+    if mute then
+        scanMute(SoundService)
+        scanMute(Workspace)
+        scanMute(Lighting)
+        connectMuteRoot(SoundService)
+        connectMuteRoot(Workspace)
+        connectMuteRoot(Lighting)
+        for _,plr in ipairs(Players:GetPlayers()) do
+            if plr.Character then connectMuteChar(plr.Character) end
+            local c=plr.CharacterAdded:Connect(function(char)
+                if Settings.MuteAllSound then task.defer(function() connectMuteChar(char) end) end
+            end)
+            table.insert(muteConns,c)
+        end
+        local pa=Players.PlayerAdded:Connect(function(plr)
+            local c=plr.CharacterAdded:Connect(function(char)
+                if Settings.MuteAllSound then task.defer(function() connectMuteChar(char) end) end
+            end)
+            table.insert(muteConns,c)
+        end)
+        table.insert(muteConns,pa)
+    else
+        for _,c in ipairs(muteConns) do pcall(function() c:Disconnect() end) end
+        table.clear(muteConns)
+        for inst,vol in pairs(MutedSounds) do restoreOneObject(inst,vol) end
+        for inst,vol in pairs(MutedDevices) do restoreOneObject(inst,vol) end
+        MutedSounds={}
+        MutedDevices={}
+    end
+end
+task.spawn(function()
+    while task.wait(5) do
+        for inst in pairs(MutedSounds) do if not inst.Parent then MutedSounds[inst]=nil end end
+        for inst in pairs(MutedDevices) do if not inst.Parent then MutedDevices[inst]=nil end end
+    end
+end)
+
+local lastShotTime=0
+U.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        lastShotTime=tick()
+    end
+end)
+
 local notifParent=CoreGui
-if not pcall(function() local t=Instance.new("Folder") t.Parent=CoreGui t:Destroy() end) then notifParent=PlayerGui end
+if not pcall(function()
+    local t=Instance.new("Folder")
+    t.Parent=CoreGui
+    t:Destroy()
+end) then notifParent=PlayerGui end
 local hitNotifGui=Instance.new("ScreenGui",notifParent)
 hitNotifGui.Name="himyoubabaHitNotifs"
 local hitNotifHolder=Instance.new("Frame",hitNotifGui)
@@ -169,31 +272,46 @@ hitNotifHolder.Size=UDim2.new(0,300,1,-24)
 hitNotifHolder.Position=UDim2.fromOffset(12,12)
 hitNotifHolder.BackgroundTransparency=1
 
+local notifList={}
+local MAX_NOTIFS=5
 local function addNotif(text)
     if not Settings.HitNotifs then return end
     local duration=math.clamp(Settings.NotifDuration,1,20)
-    local label=Instance.new("TextLabel",hitNotifHolder)
+    local label=Instance.new("TextLabel")
     label.Size=UDim2.fromOffset(220,26)
     label.BackgroundColor3=Color3.fromRGB(8,8,10)
+    label.BackgroundTransparency=0.15
     label.Text=text
     label.TextColor3=Color3.new(1,1,1)
     label.Font=Enum.Font.Code
     label.TextSize=14
-    label.Position=UDim2.fromOffset(0,#hitNotifHolder:GetChildren()*30)
-    Debris:AddItem(label,duration)
-end
-
-local lastShotTime=0
-U.InputBegan:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1
-        or input.UserInputType==Enum.UserInputType.Touch then
-        lastShotTime=tick()
+    label.Parent=hitNotifHolder
+    table.insert(notifList,label)
+    while #notifList>MAX_NOTIFS do
+        local old=table.remove(notifList,1)
+        if old and old.Parent then old:Destroy() end
     end
-end)
+    for i,lb in ipairs(notifList) do
+        if lb and lb.Parent then
+            lb.Position=UDim2.fromOffset(0,(i-1)*30)
+        end
+    end
+    Debris:AddItem(label,duration)
+    task.delay(duration,function()
+        for i,n in ipairs(notifList) do
+            if n==label then
+                table.remove(notifList,i)
+                break
+            end
+        end
+        for i,lb in ipairs(notifList) do
+            if lb and lb.Parent then lb.Position=UDim2.fromOffset(0,(i-1)*30) end
+        end
+    end)
+end
 
 local hitNotifTrack=setmetatable({},{__mode="k"})
 local hitBound=setmetatable({},{__mode="k"})
-
 local function bindHitModel(model)
     if not model or hitBound[model] then return end
     if lp.Character and model==lp.Character then return end
@@ -209,9 +327,10 @@ local function bindHitModel(model)
         local lastHp=data.hp
         data.hp=newHp
         if newHp>=lastHp-0.01 then return end
-        if tick()-lastShotTime>0.5 then return end
         local dmg=math.floor(lastHp-newHp)
-        addNotif(string.format("击中 %s 造成 %d 伤害",displayName,dmg))
+        if dmg>0 then
+            addNotif(string.format("击中 %s 造成 %d 伤害",displayName,dmg))
+        end
         if not hitmarkerHooked and Settings.HitSounds then
             playSound(Settings.SelectedHitSound,Settings.SoundID,Settings.HitSoundVolume)
         end
@@ -220,14 +339,12 @@ local function bindHitModel(model)
         local data=hitNotifTrack[model]
         if not data or data.dead then return end
         data.dead=true
-        if tick()-lastShotTime>1.2 then return end
         addNotif(string.format("击杀 %s",displayName))
         if Settings.KillSounds then
             playSound(Settings.SelectedKillSound,Settings.SoundID,Settings.KillSoundVolume)
         end
     end)
 end
-
 for _,d in ipairs(Workspace:GetDescendants()) do
     if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then bindHitModel(d.Parent) end
 end
@@ -240,10 +357,597 @@ for _,pl in ipairs(Players:GetPlayers()) do
 end
 Players.PlayerAdded:Connect(function(pl) pl.CharacterAdded:Connect(bindHitModel) end)
 
-getgenv().HitNotifAPI={
-    Settings=Settings,
-    Sounds=Sounds,
-    CustomSounds=CustomSounds,
-    ensurePool=ensurePool,
-    playSound=playSound,
-}
+local W=Color3.new(1,1,1)
+local BK=Color3.new(0,0,0)
+local BG=Color3.fromRGB(18,18,18)
+local ELc=Color3.fromRGB(34,34,34)
+local GR=Color3.fromRGB(150,150,150)
+
+local gui=Instance.new("ScreenGui")
+gui.Name="SoundPanel"
+gui.ResetOnSpawn=false
+gui.IgnoreGuiInset=true
+gui.DisplayOrder=2147483647
+if not pcall(function() gui.Parent=CoreGui end) then gui.Parent=PlayerGui end
+
+local holder=Instance.new("Frame")
+holder.Size=UDim2.fromOffset(200,334)
+holder.Position=UDim2.fromOffset(30,80)
+holder.BackgroundColor3=BG
+holder.BorderSizePixel=0
+holder.Active=false
+holder.ClipsDescendants=false
+holder.Parent=gui
+Instance.new("UICorner",holder).CornerRadius=UDim.new(0,8)
+local holderStroke=Instance.new("UIStroke")
+holderStroke.Color=GR
+holderStroke.Thickness=1
+holderStroke.Transparency=0.4
+holderStroke.Parent=holder
+
+local title=Instance.new("Frame")
+title.Size=UDim2.new(1,0,0,24)
+title.BackgroundColor3=Color3.fromRGB(28,28,28)
+title.BorderSizePixel=0
+title.Active=false
+title.Parent=holder
+Instance.new("UICorner",title).CornerRadius=UDim.new(0,8)
+local titleLabel=Instance.new("TextLabel")
+titleLabel.Size=UDim2.new(1,-40,1,0)
+titleLabel.Position=UDim2.fromOffset(10,0)
+titleLabel.BackgroundTransparency=1
+titleLabel.Text="音效設定"
+titleLabel.TextColor3=W
+titleLabel.TextSize=12
+titleLabel.Font=Enum.Font.GothamBold
+titleLabel.TextXAlignment=Enum.TextXAlignment.Left
+titleLabel.Active=false
+titleLabel.Parent=title
+
+local dragHandle=Instance.new("TextButton")
+dragHandle.Size=UDim2.fromOffset(22,18)
+dragHandle.Position=UDim2.new(1,-28,0.5,-9)
+dragHandle.BackgroundColor3=ELc
+dragHandle.Text="✥"
+dragHandle.TextColor3=W
+dragHandle.TextSize=12
+dragHandle.Font=Enum.Font.GothamBold
+dragHandle.AutoButtonColor=false
+dragHandle.BorderSizePixel=0
+dragHandle.Active=true
+dragHandle.Parent=title
+Instance.new("UICorner",dragHandle).CornerRadius=UDim.new(0,5)
+local dhStroke=Instance.new("UIStroke")
+dhStroke.Color=GR
+dhStroke.Thickness=1
+dhStroke.Transparency=0.5
+dhStroke.Parent=dragHandle
+
+local dragging=false
+local dragStart,startPos
+dragHandle.InputBegan:Connect(function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+        dragging=true
+        dragStart=i.Position
+        startPos=holder.Position
+    end
+end)
+U.InputChanged:Connect(function(i)
+    if not dragging then return end
+    if i.UserInputType~=Enum.UserInputType.MouseMovement and i.UserInputType~=Enum.UserInputType.Touch then return end
+    local d=i.Position-dragStart
+    holder.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
+end)
+U.InputEnded:Connect(function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+        dragging=false
+    end
+end)
+
+local function makeToggle(y,text,key,cb)
+    local row=Instance.new("Frame")
+    row.Size=UDim2.new(1,-12,0,22)
+    row.Position=UDim2.fromOffset(6,y)
+    row.BackgroundTransparency=1
+    row.Active=false
+    row.Parent=holder
+    local btn=Instance.new("TextButton")
+    btn.Size=UDim2.new(1,0,1,0)
+    btn.BackgroundTransparency=1
+    btn.Text=""
+    btn.AutoButtonColor=false
+    btn.BorderSizePixel=0
+    btn.Active=true
+    btn.Parent=row
+    local box=Instance.new("Frame")
+    box.Size=UDim2.fromOffset(16,16)
+    box.Position=UDim2.new(0,3,0.5,-8)
+    box.BackgroundColor3=Settings[key] and W or ELc
+    box.BorderSizePixel=0
+    box.Active=false
+    box.Parent=btn
+    Instance.new("UICorner",box).CornerRadius=UDim.new(0,4)
+    local boxStroke=Instance.new("UIStroke")
+    boxStroke.Color=GR
+    boxStroke.Thickness=1
+    boxStroke.Transparency=0.5
+    boxStroke.Parent=box
+    local check=Instance.new("TextLabel")
+    check.Size=UDim2.new(1,0,1,0)
+    check.BackgroundTransparency=1
+    check.Text=""
+    check.TextColor3=BK
+    check.TextSize=11
+    check.Font=Enum.Font.GothamBold
+    check.Active=false
+    check.Parent=box
+    local label=Instance.new("TextLabel")
+    label.Size=UDim2.new(1,-26,1,0)
+    label.Position=UDim2.fromOffset(24,0)
+    label.BackgroundTransparency=1
+    label.Text=text
+    label.TextColor3=W
+    label.TextSize=11
+    label.Font=Enum.Font.Gotham
+    label.TextXAlignment=Enum.TextXAlignment.Left
+    label.Active=false
+    label.Parent=btn
+    local function refresh()
+        if Settings[key] then
+            box.BackgroundColor3=W
+            check.Text="✓"
+            boxStroke.Color=W
+            boxStroke.Transparency=0
+        else
+            box.BackgroundColor3=ELc
+            check.Text=""
+            boxStroke.Color=GR
+            boxStroke.Transparency=0.5
+        end
+    end
+    refresh()
+    btn.MouseButton1Click:Connect(function()
+        Settings[key]=not Settings[key]
+        refresh()
+        if cb then cb(Settings[key]) end
+    end)
+end
+
+local function makeSlider(y,text,min,max,key,suffix,cb)
+    local row=Instance.new("Frame")
+    row.Size=UDim2.new(1,-12,0,26)
+    row.Position=UDim2.fromOffset(6,y)
+    row.BackgroundTransparency=1
+    row.Active=false
+    row.Parent=holder
+    local label=Instance.new("TextLabel")
+    label.Size=UDim2.new(1,0,0,12)
+    label.Position=UDim2.fromOffset(2,0)
+    label.BackgroundTransparency=1
+    label.Text=text
+    label.TextColor3=W
+    label.TextSize=10
+    label.Font=Enum.Font.Gotham
+    label.TextXAlignment=Enum.TextXAlignment.Left
+    label.Active=false
+    label.Parent=row
+    local track=Instance.new("TextButton")
+    track.Size=UDim2.new(1,-4,0,12)
+    track.Position=UDim2.fromOffset(2,14)
+    track.BackgroundColor3=ELc
+    track.Text=""
+    track.AutoButtonColor=false
+    track.BorderSizePixel=0
+    track.Active=true
+    track.Parent=row
+    Instance.new("UICorner",track).CornerRadius=UDim.new(0,6)
+    local fill=Instance.new("Frame")
+    fill.Size=UDim2.new(0,0,1,0)
+    fill.BackgroundColor3=W
+    fill.BorderSizePixel=0
+    fill.Active=false
+    fill.Parent=track
+    Instance.new("UICorner",fill).CornerRadius=UDim.new(0,6)
+    local knob=Instance.new("Frame")
+    knob.Size=UDim2.fromOffset(12,12)
+    knob.AnchorPoint=Vector2.new(0.5,0.5)
+    knob.BackgroundColor3=W
+    knob.BorderSizePixel=0
+    knob.Active=false
+    knob.Parent=track
+    Instance.new("UICorner",knob).CornerRadius=UDim.new(1,0)
+    local knobStroke=Instance.new("UIStroke")
+    knobStroke.Color=BK
+    knobStroke.Thickness=1
+    knobStroke.Parent=knob
+    local valLabel=Instance.new("TextLabel")
+    valLabel.Size=UDim2.new(1,-8,1,0)
+    valLabel.Position=UDim2.fromOffset(4,0)
+    valLabel.BackgroundTransparency=1
+    valLabel.Text=""
+    valLabel.TextColor3=BK
+    valLabel.TextSize=9
+    valLabel.Font=Enum.Font.GothamBold
+    valLabel.TextXAlignment=Enum.TextXAlignment.Right
+    valLabel.Active=false
+    valLabel.Parent=track
+
+    local draggingSlider=false
+    local function update()
+        local v=Settings[key]
+        if type(v)~="number" then v=min end
+        local p=math.clamp((v-min)/(max-min),0,1)
+        fill.Size=UDim2.new(p,0,1,0)
+        knob.Position=UDim2.new(p,0,0.5,0)
+        valLabel.Text=tostring(v)..(suffix or "")
+    end
+    local function setFromInput(inp)
+        local p=math.clamp((inp.Position.X-track.AbsolutePosition.X)/math.max(track.AbsoluteSize.X,1),0,1)
+        Settings[key]=math.floor(min+(max-min)*p+0.5)
+        update()
+        if cb then cb(Settings[key]) end
+    end
+    update()
+    track.InputBegan:Connect(function(inp)
+        if inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch then
+            draggingSlider=true
+            setFromInput(inp)
+        end
+    end)
+    U.InputChanged:Connect(function(inp)
+        if not draggingSlider then return end
+        if inp.UserInputType==Enum.UserInputType.MouseMovement or inp.UserInputType==Enum.UserInputType.Touch then
+            setFromInput(inp)
+        end
+    end)
+    U.InputEnded:Connect(function(inp)
+        if inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch then
+            draggingSlider=false
+        end
+    end)
+end
+
+local function makeInput(y,text,key,onlyNum)
+    local row=Instance.new("Frame")
+    row.Size=UDim2.new(1,-12,0,22)
+    row.Position=UDim2.fromOffset(6,y)
+    row.BackgroundTransparency=1
+    row.Active=false
+    row.Parent=holder
+    local label=Instance.new("TextLabel")
+    label.Size=UDim2.fromOffset(64,20)
+    label.Position=UDim2.fromOffset(2,1)
+    label.BackgroundTransparency=1
+    label.Text=text
+    label.TextColor3=W
+    label.TextSize=10
+    label.Font=Enum.Font.Gotham
+    label.TextXAlignment=Enum.TextXAlignment.Left
+    label.Active=false
+    label.Parent=row
+    local box=Instance.new("TextBox")
+    box.Size=UDim2.new(1,-70,0,20)
+    box.Position=UDim2.fromOffset(68,1)
+    box.BackgroundColor3=ELc
+    box.TextColor3=W
+    box.Text=tostring(Settings[key])
+    box.TextSize=10
+    box.Font=Enum.Font.Gotham
+    box.BorderSizePixel=0
+    box.ClearTextOnFocus=false
+    box.Parent=row
+    Instance.new("UICorner",box).CornerRadius=UDim.new(0,4)
+    local st=Instance.new("UIStroke")
+    st.Color=GR
+    st.Thickness=1
+    st.Transparency=0.5
+    st.Parent=box
+    box.FocusLost:Connect(function()
+        if onlyNum then
+            Settings[key]=tonumber(box.Text) or Settings[key]
+            box.Text=tostring(Settings[key])
+        else
+            Settings[key]=box.Text
+        end
+    end)
+end
+
+local popupFrame=nil
+local popupOpen=false
+local activeDropBtn=nil
+local activeDropKey=nil
+local hitDropBtn=nil
+local killDropBtn=nil
+
+local function closePopup()
+    if popupFrame then pcall(function() popupFrame:Destroy() end) end
+    popupFrame=nil
+    popupOpen=false
+    activeDropBtn=nil
+    activeDropKey=nil
+end
+
+local function pickFallback()
+    for _,name in ipairs({"锈病爆头","CS爆头","我的世界","堡垒之夜","放屁"}) do
+        if not HiddenSounds[name] then return name end
+    end
+    for name in pairs(Sounds) do
+        if not HiddenSounds[name] then return name end
+    end
+    for name in pairs(CustomSounds) do
+        if not HiddenSounds[name] then return name end
+    end
+    return "锈病爆头"
+end
+
+local function rebuildDropdownContent(scroll,key)
+    for _,c in ipairs(scroll:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    local list={}
+    for k in pairs(Sounds) do
+        if not HiddenSounds[k] then table.insert(list,k) end
+    end
+    for k in pairs(CustomSounds) do
+        if not HiddenSounds[k] then table.insert(list,k) end
+    end
+    table.sort(list)
+
+    if #list==0 then
+        local empty=Instance.new("TextLabel")
+        empty.Size=UDim2.new(1,-4,0,22)
+        empty.BackgroundTransparency=1
+        empty.Text="沒有可用音效"
+        empty.TextColor3=GR
+        empty.TextSize=10
+        empty.Font=Enum.Font.Gotham
+        empty.Parent=scroll
+        return
+    end
+
+    local itemH=22
+    for i,name in ipairs(list) do
+        local row=Instance.new("Frame")
+        row.Size=UDim2.new(1,-4,0,itemH)
+        row.BackgroundTransparency=1
+        row.LayoutOrder=i
+        row.ZIndex=202
+        row.Parent=scroll
+
+        local sel=Instance.new("TextButton")
+        sel.Size=UDim2.new(1,-22,1,0)
+        sel.Position=UDim2.fromOffset(0,0)
+        sel.BackgroundColor3=(Settings[key]==name) and W or ELc
+        sel.Text=name
+        sel.TextColor3=(Settings[key]==name) and BK or W
+        sel.TextSize=10
+        sel.Font=Enum.Font.Gotham
+        sel.AutoButtonColor=false
+        sel.BorderSizePixel=0
+        sel.Active=true
+        sel.ZIndex=203
+        sel.Parent=row
+        Instance.new("UICorner",sel).CornerRadius=UDim.new(0,4)
+
+        local del=Instance.new("TextButton")
+        del.Size=UDim2.fromOffset(20,itemH)
+        del.Position=UDim2.new(1,-20,0,0)
+        del.BackgroundColor3=ELc
+        del.Text="×"
+        del.TextColor3=W
+        del.TextSize=13
+        del.Font=Enum.Font.GothamBold
+        del.AutoButtonColor=false
+        del.BorderSizePixel=0
+        del.Active=true
+        del.ZIndex=203
+        del.Parent=row
+        Instance.new("UICorner",del).CornerRadius=UDim.new(0,4)
+
+        sel.MouseButton1Click:Connect(function()
+            Settings[key]=name
+            if activeDropBtn then
+                if key=="SelectedHitSound" then
+                    activeDropBtn.Text="命中音效選擇："..Settings[key]
+                elseif key=="SelectedKillSound" then
+                    activeDropBtn.Text="擊殺音效選擇："..Settings[key]
+                end
+            end
+            closePopup()
+        end)
+
+        del.MouseButton1Click:Connect(function()
+            HiddenSounds[name]=true
+            if Settings.SelectedHitSound==name then
+                Settings.SelectedHitSound=pickFallback()
+            end
+            if Settings.SelectedKillSound==name then
+                Settings.SelectedKillSound=pickFallback()
+            end
+            if hitDropBtn then hitDropBtn.Text="命中音效選擇："..Settings.SelectedHitSound end
+            if killDropBtn then killDropBtn.Text="擊殺音效選擇："..Settings.SelectedKillSound end
+            rebuildDropdownContent(scroll,key)
+        end)
+    end
+end
+
+local function openDropdown(btn,key)
+    closePopup()
+    local list={}
+    for k in pairs(Sounds) do
+        if not HiddenSounds[k] then table.insert(list,k) end
+    end
+    for k in pairs(CustomSounds) do
+        if not HiddenSounds[k] then table.insert(list,k) end
+    end
+    table.sort(list)
+
+    local itemH=22
+    local headerH=20
+    local maxShow=4
+    local showCount=math.min(math.max(#list,1),maxShow)
+    local popH=headerH+showCount*(itemH+2)+6
+    local pop=Instance.new("Frame")
+    pop.Size=UDim2.fromOffset(btn.AbsoluteSize.X,popH)
+    local posX=btn.AbsolutePosition.X
+    local posY=btn.AbsolutePosition.Y+btn.AbsoluteSize.Y+2
+    local viewport=Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1920,1080)
+    if posY+popH>viewport.Y then
+        posY=btn.AbsolutePosition.Y-popH-2
+    end
+    pop.Position=UDim2.fromOffset(posX,posY)
+    pop.BackgroundColor3=Color3.fromRGB(22,22,22)
+    pop.BorderSizePixel=0
+    pop.Active=true
+    pop.ZIndex=200
+    pop.Parent=gui
+    Instance.new("UICorner",pop).CornerRadius=UDim.new(0,6)
+    local pst=Instance.new("UIStroke")
+    pst.Color=GR
+    pst.Thickness=1
+    pst.Transparency=0.3
+    pst.Parent=pop
+
+    local header=Instance.new("TextLabel")
+    header.Size=UDim2.new(1,-26,0,20)
+    header.Position=UDim2.fromOffset(6,2)
+    header.BackgroundTransparency=1
+    header.Text="選擇音效"
+    header.TextColor3=W
+    header.TextSize=10
+    header.Font=Enum.Font.GothamBold
+    header.TextXAlignment=Enum.TextXAlignment.Left
+    header.ZIndex=201
+    header.Parent=pop
+
+    local closeBtn=Instance.new("TextButton")
+    closeBtn.Size=UDim2.fromOffset(18,16)
+    closeBtn.Position=UDim2.new(1,-22,0,3)
+    closeBtn.BackgroundColor3=ELc
+    closeBtn.Text="X"
+    closeBtn.TextColor3=W
+    closeBtn.TextSize=9
+    closeBtn.Font=Enum.Font.GothamBold
+    closeBtn.AutoButtonColor=false
+    closeBtn.BorderSizePixel=0
+    closeBtn.Active=true
+    closeBtn.ZIndex=201
+    closeBtn.Parent=pop
+    closeBtn.MouseButton1Click:Connect(closePopup)
+
+    local scroll=Instance.new("ScrollingFrame")
+    scroll.Size=UDim2.new(1,-6,1,-26)
+    scroll.Position=UDim2.fromOffset(3,22)
+    scroll.BackgroundTransparency=1
+    scroll.BorderSizePixel=0
+    scroll.ScrollBarThickness=2
+    scroll.CanvasSize=UDim2.new()
+    scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+    scroll.ScrollingDirection=Enum.ScrollingDirection.Y
+    scroll.Active=true
+    scroll.ZIndex=201
+    scroll.Parent=pop
+    local layout=Instance.new("UIListLayout")
+    layout.Padding=UDim.new(0,2)
+    layout.SortOrder=Enum.SortOrder.LayoutOrder
+    layout.Parent=scroll
+
+    rebuildDropdownContent(scroll,key)
+
+    popupFrame=pop
+    popupOpen=true
+    activeDropBtn=btn
+    activeDropKey=key
+end
+
+local function makeDropdown(y,text,key)
+    local row=Instance.new("Frame")
+    row.Size=UDim2.new(1,-12,0,22)
+    row.Position=UDim2.fromOffset(6,y)
+    row.BackgroundTransparency=1
+    row.Active=false
+    row.Parent=holder
+
+    local btn=Instance.new("TextButton")
+    btn.Size=UDim2.new(1,0,0,22)
+    btn.Position=UDim2.fromOffset(0,0)
+    btn.BackgroundColor3=ELc
+    btn.Text=text.."："..tostring(Settings[key])
+    btn.TextColor3=W
+    btn.TextSize=10
+    btn.Font=Enum.Font.Gotham
+    btn.AutoButtonColor=false
+    btn.BorderSizePixel=0
+    btn.Active=true
+    btn.Parent=row
+    Instance.new("UICorner",btn).CornerRadius=UDim.new(0,4)
+    local st=Instance.new("UIStroke")
+    st.Color=GR
+    st.Thickness=1
+    st.Transparency=0.5
+    st.Parent=btn
+
+    btn.MouseButton1Click:Connect(function()
+        if popupOpen and activeDropBtn==btn then
+            closePopup()
+        else
+            openDropdown(btn,key)
+        end
+    end)
+
+    return btn
+end
+
+makeToggle(28,"啟用命中/擊殺提示","HitNotifs")
+makeSlider(52,"提示顯示時間",1,20,"NotifDuration","s")
+makeToggle(80,"啟用命中音效","HitSounds")
+hitDropBtn=makeDropdown(104,"命中音效選擇","SelectedHitSound")
+makeSlider(128,"命中音效音量",0,200,"HitSoundVolume","%")
+makeToggle(156,"啟用擊殺音效","KillSounds")
+killDropBtn=makeDropdown(180,"擊殺音效選擇","SelectedKillSound")
+makeSlider(204,"擊殺音效音量",0,200,"KillSoundVolume","%")
+makeInput(232,"音效名稱","SoundName",false)
+makeInput(256,"音效ID","SoundID",true)
+
+local createBtn=Instance.new("TextButton")
+createBtn.Size=UDim2.new(1,-12,0,22)
+createBtn.Position=UDim2.fromOffset(6,282)
+createBtn.BackgroundColor3=W
+createBtn.Text="創建音效"
+createBtn.TextColor3=BK
+createBtn.TextSize=11
+createBtn.Font=Enum.Font.GothamBold
+createBtn.AutoButtonColor=false
+createBtn.BorderSizePixel=0
+createBtn.Active=true
+createBtn.Parent=holder
+Instance.new("UICorner",createBtn).CornerRadius=UDim.new(0,5)
+createBtn.MouseButton1Click:Connect(function()
+    local name=Settings.SoundName
+    local id=tonumber(Settings.SoundID)
+    if not name or name=="" then warn("[SoundPanel] 請輸入音效名稱") return end
+    if not id then warn("[SoundPanel] 音效ID只能是數字") return end
+    CustomSounds[name]="rbxassetid://"..tostring(id)
+    HiddenSounds[name]=nil
+    ensurePool("rbxassetid://"..tostring(id))
+    print("[SoundPanel] 已創建音效："..name)
+end)
+
+makeToggle(308,"一鍵靜音遊戲聲音","MuteAllSound",function(v)
+    toggleMuteAll(v)
+end)
+
+getgenv().SoundPanelDestroy=function()
+    closePopup()
+    if Settings.MuteAllSound then
+        Settings.MuteAllSound=false
+        pcall(function() toggleMuteAll(false) end)
+    end
+    for _,pool in pairs(SoundPool) do
+        for _,s in ipairs(pool) do pcall(function() s:Destroy() end) end
+    end
+    SoundPool={}
+    pcall(function() hitNotifGui:Destroy() end)
+    pcall(function() gui:Destroy() end)
+    getgenv().SoundPanelDestroy=nil
+end
