@@ -370,7 +370,12 @@ local function lookLock(cam,tp)
     if not cam or not tp then return end
     local cpos=cam.CFrame.Position
     if (tp-cpos).Magnitude<0.1 then return end
-    cam.CFrame=CFrame.lookAt(cpos,tp)
+    local jitter=Vector3.new(
+        (math.random()-0.5)*0.02,
+        (math.random()-0.5)*0.02,
+        (math.random()-0.5)*0.02
+    )
+    cam.CFrame=CFrame.lookAt(cpos,tp+jitter)
 end
 
 local function fcLock(tp)
@@ -465,11 +470,17 @@ local function RagebotFire()
     local hp=X.Lock.pos
     if not hp then return end
     rageLastFire=tick()
+    local jitter=Vector3.new(
+        (math.random()-0.5)*0.08,
+        (math.random()-0.5)*0.08,
+        (math.random()-0.5)*0.08
+    )
+    local aimedPos=hp+jitter
     local originPos=myRoot.Position+Vector3.new(0,1,0)
-    local aimCF=CFrame.lookAt(originPos,hp)
+    local aimCF=CFrame.lookAt(originPos,aimedPos)
     local head=char:FindFirstChild("Head")
     local targetCF=head and head.CFrame or CFrame.new(hp)
-    local objSpace=targetCF:ToObjectSpace(CFrame.new(hp))
+    local objSpace=targetCF:ToObjectSpace(CFrame.new(aimedPos))
     local camData={
         [utf8.char(1)]={
             [utf8.char(0)]=Util:EncodeCFrame(aimCF),
