@@ -1,0 +1,337 @@
+-- ============================================================
+-- ChukunHax (修正版)
+-- 改善：队伍判断统一用 ActorTeams、球门缓存、抖动 clamp、
+--       非满蓄力、hook 安全、提供 Unload、开关注口
+-- ============================================================
+
+local rs  = game:GetService("ReplicatedStorage")
+local plrs = game:GetService("Players")
+local ws  = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local lp  = plrs.LocalPlayer
+
+-- ============================================================
+-- 設定（可從 getgenv().ChukunHax.Settings 動態改）
+-- ============================================================
+local Settings = {
+    enabled       = true,
+    silent        = true,
+    hitchance     = 80,     -- 0~100
+    corner        = 78,     -- 0~100 球門角落比例
+    spread        = 1.4,    -- 抖動強度
+    perfectcharge = true,
+    chargecap     = 0.95,   -- perfectcharge 時補到的比例（反偵測）
+    tackleaim     = true,
+    tackle_range  = 25,
+    stamina       = true,
+}
+
+-- ============================================================
+-- 模組載入（缺路徑會 warn）
+-- ============================================================
+local function mod(...)
+    local n = rs
+    local path = {}
+    for _, v in ipairs({ ... }) do
+        path[#path+1] = v
+        n = n and n:FindFirstChild(v)
+        if not n then
+            warn("[ChukunHax] 模組路徑缺失: "..table.concat(path, "."))
+            return nil
+        end
+    end
+    local ok, m = pcall(require, n)
+    if not ok then
+        warn("[ChukunHax] require 失敗: "..table.concat(path, ".").." -> "..tostring(m))
+        return nil
+    end
+    return m
+end
+
+local proto  = mod("Modules", "Actions", "ActionRemoteProtocol")
+local cmds   = mod("Modules", "Actions", "ActionCommands")
+local sprint = mod("Modules", "Actions", "Sprint")
+local teams  = mod("Client", "Gameplay", "ActorTeams")
+local match  = mod("Modules", "Gameplay", "MatchSettings")
+
+if not proto then
+    warn("[ChukunHax] ActionRemoteProtocol 不存在，腳本中止")
+    return
+end
+
+-- ============================================================
+-- 工具
+-- ============================================================
+local function getroot(c)
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function alive(c)
+    if not c then return false end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    if not h then return false end
+    return h.Health > 0.001 and h:GetState() ~= Enum.HumanoidStateType.Dead
+end
+
+-- 隊伍判斷統一入口
+local function myTeam()
+    if teams and teams.GetCharacterTeamName then
+        local ok, t = pcall(teams.GetCharacterTeamName, lp.Character)
+        if ok then return t end
+    end
+    return lp.Team
+end
+
+local function isEnemy(p)
+    if p == lp then return false end
+    if teams and teams.GetCharacterTeamName then
+        local ok1, mt = pcall(teams.GetCharacterTeamName, lp.Character)
+        local ok2, pt = pcall(teams.GetCharacterTeamName, p.Character)
+        if ok1 and ok2 and mt ~= nil then
+            return mt ~= pt
+        end
+    end
+    return p.Team ~= lp.Team
+end
+
+-- ============================================================
+-- 球門快取（0.5 秒）
+-- ============================================================
+local goalCache = { t = 0, a = nil, b = nil }
+
+local function goals()
+    local now = os.clock()
+    if now - goalCache.t < 0.5 and goalCache.a and goalCache.b then
+        return goalCache.a, goalCache.b
+    end
+    local d = ws:FindFirstChild("Map") and ws.Map:FindFirstChild("Data")
+    local a = d and d:FindFirstChild("Team1") and d.Team1:FindFirstChild("Goal")
+    local b = d and d:FindFirstChild("Team2") and d.Team2:FindFirstChild("Goal")
+    goalCache.t = now
+    goalCache.a = a
+    goalCache.b = b
+    return a, b
+end
+
+local function enemygoal()
+    local a, b = goals()
+    if not (a and b) then return a or b end
+
+    if teams and teams.GetCharacterTeamName and match and match.GetOpposingTeamName then
+        local ok, mine = pcall(teams.GetCharacterTeamName, lp.Character)
+        local ok2, opp = ok and pcall(match.GetOpposingTeamName, mine)
+        if ok2 then
+            if opp == "Team1" then return a end
+            if opp == "Team2" then return b end
+        end
+    end
+
+    local r = getroot(lp.Character)
+    if not r then return a end
+    -- fallback：距離較近的球門
+    return (a.Position - r.Position).Magnitude < (b.Position - r.Position).Magnitude and a or b
+end
+
+-- ============================================================
+-- 敵人查詢（一次遍歷，回傳 keeper 和 closest）
+-- ============================================================
+local function queryEnemies(goal, tackleRange)
+    local me = getroot(lp.Character)
+    local keeperRoot, keeperDist = nil, 1e9
+    local closeP, closeRoot, closeDist = nil, nil, tackleRange
+
+    for _, p in ipairs(plrs:GetPlayers()) do
+        if isEnemy(p) and alive(p.Character) then
+            local r = getroot(p.Character)
+            if r then
+                if goal then
+                    local d = (r.Position - goal.Position).Magnitude
+                    if d < keeperDist then keeperRoot, keeperDist = r, d end
+                end
+                if me then
+                    local d2 = (r.Position - me.Position).Magnitude
+                    if d2 < closeDist then closeP, closeRoot, closeDist = p, r, d2 end
+                end
+            end
+        end
+    end
+    return keeperRoot, closeP, closeRoot
+end
+
+-- ============================================================
+-- 球門落點（抖動 clamp 在球門內）
+-- ============================================================
+local function spot(goal, keeperRoot)
+    local side = math.random() > 0.5 and 1 or -1
+    if keeperRoot then
+        side = goal.CFrame:PointToObjectSpace(keeperRoot.Position).X > 0 and -1 or 1
+    end
+
+    local halfX = goal.Size.X / 2
+    local halfY = goal.Size.Y / 2
+
+    local x = side * halfX * (Settings.corner / 100)
+    local y = halfY * 0.8
+
+    -- 抖動按球門尺寸比例，並 clamp 在門框內
+    local jx = (math.random() - 0.5) * 2 * (halfX * 0.05 * (Settings.spread / 10))
+    local jy = (math.random() - 0.5) * (halfY * 0.05 * (Settings.spread / 10))
+
+    x = math.clamp(x + jx, -halfX + 0.5, halfX - 0.5)
+    y = math.clamp(y + jy, -halfY + 0.5, halfY - 0.5)
+
+    return (goal.CFrame * CFrame.new(x, y, 0)).Position
+end
+
+-- ============================================================
+-- 判斷是否為射門
+-- ============================================================
+local function isshot(c)
+    if c.Mode == "Volley" then return true end
+    if cmds then
+        if typeof(cmds.IsVolley) == "function" then
+            local ok, v = pcall(cmds.IsVolley, c)
+            if ok and v then return true end
+        end
+        -- 優先查枚舉表
+        if cmds.ShotTypes and cmds.ShotTypes[c.PassType] then return true end
+    end
+    return c.PassType == "Shot"
+end
+
+-- ============================================================
+-- 瞄準
+-- ============================================================
+local function aimat(c, pos)
+    local aim = c.AimDirection
+    local has = typeof(aim) == "table"
+    local origin = has and aim.Origin
+
+    if typeof(origin) ~= "Vector3" then
+        local char = lp.Character
+        local head = char and char:FindFirstChild("Head")
+        local r = getroot(char)
+        if head then
+            origin = head.Position
+        elseif r then
+            origin = r.Position + Vector3.new(0, 1.5, 0)
+        end
+    end
+
+    if not origin or (pos - origin).Magnitude < 0.1 then return end
+    local dir = (pos - origin).Unit
+
+    if has then
+        aim.TargetPosition = pos
+        aim.Direction = dir
+    end
+    c.TargetPosition = pos
+
+    local flat = Vector3.new(dir.X, 0, dir.Z)
+    if flat.Magnitude > 0 then
+        local kick = flat.Unit
+        c.KickDirection = kick
+        if has then aim.KickDirection = kick end
+    end
+end
+
+-- ============================================================
+-- 編輯 ActionCommand
+-- ============================================================
+local function edit(c)
+    if not Settings.enabled then return end
+
+    if Settings.perfectcharge and c.MaximumChargeSeconds then
+        -- 只補到 chargecap，避免每次滿蓄力被偵測
+        local target = c.MaximumChargeSeconds * math.clamp(Settings.chargecap, 0, 1)
+        if not c.ChargeSeconds or c.ChargeSeconds < target then
+            c.ChargeSeconds = target
+        end
+    end
+
+    local g, keeperRoot, closeP, closeRoot
+
+    if Settings.silent and isshot(c) then
+        if math.random(100) <= Settings.hitchance then
+            g = enemygoal()
+            if g then
+                local kr = queryEnemies(g, 0)
+                aimat(c, spot(g, kr))
+            end
+        end
+    end
+
+    if Settings.tackleaim and cmds and cmds.Kinds and c.Kind == cmds.Kinds.Tackle
+       and typeof(c.AimDirection) == "table" then
+        g = g or enemygoal()
+        local _, p, r = queryEnemies(g, Settings.tackle_range)
+        if p and r then
+            c.AimDirection.ClientHit = { Kind = "Player", UserId = p.UserId }
+            c.TargetUserId = p.UserId
+            aimat(c, r.Position)
+        end
+    end
+end
+
+-- ============================================================
+-- Hook（保留原始函數 + 可卸載）
+-- ============================================================
+local originals = {}
+local function hookProto(name)
+    local og = proto[name]
+    if typeof(og) ~= "function" then return end
+    originals[name] = og
+    proto[name] = function(c, ...)
+        if typeof(c) == "table" then
+            pcall(edit, c)
+        end
+        return og(c, ...)
+    end
+end
+
+hookProto("Send")
+hookProto("Start")
+hookProto("Update")
+hookProto("Release")
+
+-- ============================================================
+-- 體力無限（重生後重套）
+-- ============================================================
+local function applyStamina()
+    if Settings.stamina and sprint and sprint.SetUnlimitedStamina then
+        pcall(sprint.SetUnlimitedStamina, lp, "hax", true)
+    end
+end
+
+applyStamina()
+lp.CharacterAdded:Connect(function()
+    task.wait(0.2)
+    applyStamina()
+end)
+
+task.spawn(function()
+    while Settings.stamina do
+        task.wait(5)
+        applyStamina()
+    end
+end)
+
+-- ============================================================
+-- 對外 API
+-- ============================================================
+local function unload()
+    for name, og in pairs(originals) do
+        proto[name] = og
+    end
+    originals = {}
+    Settings.enabled = false
+    if sprint and sprint.SetUnlimitedStamina then
+        pcall(sprint.SetUnlimitedStamina, lp, "hax", false)
+    end
+end
+
+getgenv().ChukunHax = {
+    Settings = Settings,
+    Unload = unload,
+    Enable = function(v) Settings.enabled = v and true or false end,
+}
