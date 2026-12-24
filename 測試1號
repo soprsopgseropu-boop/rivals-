@@ -285,7 +285,6 @@ local d={}
 for k,v in pairs(Settings)do d[k]=v end
 if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
 if getgenv().__trailSer then d._trail=getgenv().__trailSer() end
-if getgenv().__limitsGet then d._limits=getgenv().__limitsGet() end
 if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
@@ -298,12 +297,11 @@ end
 local function applySnapshot(d)
 if type(d)~="table"then return end
 for k,v in pairs(d)do
-if k~="_ui"and k~="_cross"and k~="_trail"and k~="_limits"and k~="_dance"then Settings[k]=v end
+if k~="_ui"and k~="_cross"and k~="_trail"and k~="_dance"then Settings[k]=v end
 end
 for _,fn in pairs(allRefreshers)do pcall(fn)end
 if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cross) end
 if d._trail and getgenv().__trailApply then pcall(getgenv().__trailApply,d._trail) end
-if d._limits and getgenv().__limitsApply then pcall(getgenv().__limitsApply,d._limits) end
 if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._dance) end
 local q=d._ui
 if type(q)=="table"and type(q.x)=="number"then
@@ -342,16 +340,16 @@ else
 ts("無檔案權限")
 end
 end,allRefreshers)
-makeButton(p,"立即儲存",L,function()
-if hasFS then saveNow()ts("已儲存")else ts("無檔案權限")end
-end)
-makeButton(p,"清除存檔",L,function()
-if hasFS and isfile(FILE)then
-pcall(function()delfile(FILE)end)
-end
+makeButton(p,"重置設置",L,function()
+for k in pairs(Settings) do Settings[k]=nil end
+if getgenv().__crossReset then pcall(getgenv().__crossReset) end
+if getgenv().__trailReset then pcall(getgenv().__trailReset) end
+if getgenv().__danceReset then pcall(getgenv().__danceReset) end
 savedState=nil
 repeatOn=false
-ts("已清除")
+if hasFS and isfile(FILE) then pcall(function()delfile(FILE)end) end
+for _,fn in pairs(allRefreshers) do pcall(fn) end
+ts("已重置所有設置")
 end)
 u("TextLabel",{Size=UDim2.new(1,-6,0,40),BackgroundTransparency=1,Text="開啟重複儲存後\n每次變更都會自動保存",TextColor3=GR,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=L()},p)
 end
@@ -983,12 +981,46 @@ getgenv().__crossSer=function()return serializeState(S)end
 getgenv().__crossApply=function(st)
 if type(st)=="table"then applyStateToS(deserializeState(st))end
 end
-getgenv().__limitsGet=function()return{min=LIMITS.min,max=LIMITS.max}end
-getgenv().__limitsApply=function(l)
-if type(l)=="table"then
-if type(l.min)=="number"then LIMITS.min=l.min end
-if type(l.max)=="number"then LIMITS.max=l.max end
+label(page,"── 上下限 ──",L)
+local minRow=u("Frame",{Size=UDim2.new(1,-6,0,24),BackgroundTransparency=1,LayoutOrder=L()},page)
+u("TextLabel",{Size=UDim2.new(.35,0,1,0),BackgroundTransparency=1,Text="下限 -",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},minRow)
+local minBox=u("TextBox",{Size=UDim2.new(.65,0,1,0),Position=UDim2.fromScale(.35,0),BackgroundColor3=ELc,TextColor3=W,Text=tostring(LIMITS.min),TextSize=11,Font=Enum.Font.Gotham,BorderSizePixel=0,ClearTextOnFocus=false},minRow)
+rc(minBox,6)
+local maxRow=u("Frame",{Size=UDim2.new(1,-6,0,24),BackgroundTransparency=1,LayoutOrder=L()},page)
+u("TextLabel",{Size=UDim2.new(.35,0,1,0),BackgroundTransparency=1,Text="上限 +",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},maxRow)
+local maxBox=u("TextBox",{Size=UDim2.new(.65,0,1,0),Position=UDim2.fromScale(.35,0),BackgroundColor3=ELc,TextColor3=W,Text=tostring(LIMITS.max),TextSize=11,Font=Enum.Font.Gotham,BorderSizePixel=0,ClearTextOnFocus=false},maxRow)
+rc(maxBox,6)
+local function applyLimits()
+local mn=tonumber((minBox.Text:gsub("[^%-%d%.]","")))
+local mx=tonumber((maxBox.Text:gsub("[^%-%d%.]","")))
+if not mn or not mx then minBox.Text=tostring(LIMITS.min)maxBox.Text=tostring(LIMITS.max)return end
+if mn==mx then minBox.Text=tostring(LIMITS.min)maxBox.Text=tostring(LIMITS.max)return end
+if mn>mx then mn,mx=mx,mn end
+LIMITS.min=mn
+LIMITS.max=mx
+minBox.Text=tostring(LIMITS.min)
+maxBox.Text=tostring(LIMITS.max)
+for _,fn in ipairs(refreshAllFns)do pcall(fn)end
+savePresetFile()
 end
+minBox.FocusLost:Connect(applyLimits)
+maxBox.FocusLost:Connect(applyLimits)
+table.insert(refreshAllFns,function()
+minBox.Text=tostring(LIMITS.min)
+maxBox.Text=tostring(LIMITS.max)
+end)
+getgenv().__crossReset=function()
+applyStateToS(deserializeState({}))
+S.extraComponents={}
+rebuildExtraUI()
+LIMITS.min=-40
+LIMITS.max=100
+PresetStore.list={}
+PresetStore.order={}
+currentPresetName="預設"
+PresetStore.list["預設"]=deserializeState(serializeState(S))
+table.insert(PresetStore.order,"預設")
+savePresetFile()
 refreshAll()
 end
 label(page,"── 設置 ──",L)
@@ -1028,40 +1060,6 @@ refreshName()
 savePresetFile()
 end)
 checkRow(page,"實時更新",L,function()return liveAutoApply end,function(v)liveAutoApply=v end,refs)
-btn("上下限",function()
-if g:FindFirstChild("LimitDialog")then g.LimitDialog:Destroy()return end
-local dlg=N("Frame",{Name="LimitDialog",Size=UDim2.fromOffset(200,140),Position=UDim2.fromOffset(50,60),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ},g)
-RC(dlg,10)
-STR(dlg,GR,1.2,0.3)
-N("TextLabel",{Size=UDim2.new(1,-44,0,22),Position=UDim2.fromOffset(10,4),BackgroundTransparency=1,Text="上下限設定",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local x=N("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-26,0,4),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},dlg)
-RC(x,4)
-x.MouseButton1Click:Connect(function()dlg:Destroy()end)
-N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,34),BackgroundTransparency=1,Text="下限 -",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local minBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,32),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.min),ZIndex=POPZ+1},dlg)
-RC(minBox,4)
-N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,62),BackgroundTransparency=1,Text="上限 +",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local maxBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,60),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.max),ZIndex=POPZ+1},dlg)
-RC(maxBox,4)
-local statusLbl=N("TextLabel",{Size=UDim2.new(1,-20,0,16),Position=UDim2.fromOffset(10,88),BackgroundTransparency=1,Text="",TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local applyBtn=N("TextButton",{Size=UDim2.fromOffset(86,22),Position=UDim2.fromOffset(10,106),BackgroundColor3=ELc,Text="套用",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+1},dlg)
-RC(applyBtn,4)
-local closeBtn2=N("TextButton",{Size=UDim2.fromOffset(86,22),Position=UDim2.fromOffset(104,106),BackgroundColor3=ELc,Text="取消",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+1},dlg)
-RC(closeBtn2,4)
-closeBtn2.MouseButton1Click:Connect(function()dlg:Destroy()end)
-applyBtn.MouseButton1Click:Connect(function()
-local mn=tonumber((minBox.Text:gsub("[^%-%d%.]","")))
-local mx=tonumber((maxBox.Text:gsub("[^%-%d%.]","")))
-if not mn or not mx then statusLbl.Text="請輸入有效數字"return end
-if mn==mx then statusLbl.Text="下限不能等於上限"return end
-if mn>mx then mn,mx=mx,mn end
-LIMITS.min=mn
-LIMITS.max=mx
-refreshAll()
-savePresetFile()
-dlg:Destroy()
-end)
-end)
 btn("重置預設",function()
 applyStateToS(deserializeState({}))
 S.extraComponents={}
@@ -1195,7 +1193,6 @@ local T = {
 }
 T.rp.FilterType = Enum.RaycastFilterType.Exclude
 T.rp.RespectCanCollide = false
-local LIMITS={min=-40,max=100}
 local FC
 pcall(function()
     local ps = lp:FindFirstChild("PlayerScripts")
@@ -1486,60 +1483,17 @@ for _,s in ipairs(STYLES)do if s[1]==T.style then return s[2]end end
 return T.style
 end
 local function refreshStyleBtn()styleBtn.Text="樣式："..styleName()end
-styleBtn=makeButton(page,"樣式：",L,function()
-if g:FindFirstChild("TrailStyleList")then g.TrailStyleList:Destroy()return end
-local pos=styleBtn.AbsolutePosition
-local lf=u("Frame",{Name="TrailStyleList",Size=UDim2.fromOffset(180,#STYLES*26+8),Position=UDim2.fromOffset(pos.X,pos.Y+styleBtn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ},g)
-rc(lf,8)
-st(lf,GR,1,0.3)
-for i,st in ipairs(STYLES)do
-local r=u("TextButton",{Size=UDim2.new(1,-8,0,24),Position=UDim2.fromOffset(4,4+(i-1)*26),BackgroundColor3=st[1]==T.style and W or ELc,Text=st[2],TextColor3=st[1]==T.style and BK or W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+1},lf)
-rc(r,4)
-st(r,GR,1,0.5)
-r.MouseButton1Click:Connect(function()
-T.style=st[1]
-refreshStyleBtn()
-lf:Destroy()
-end)
+styleBtn=makeButton(page,"樣式："..styleName(),L,function()
+local idx=1
+for i,s in ipairs(STYLES)do
+if s[1]==T.style then idx=i break end
 end
-end)
+idx=idx%#STYLES+1
+T.style=STYLES[idx][1]
 refreshStyleBtn()
-makeButton(page,"上下限",L,function()
-if g:FindFirstChild("TrailLimitDialog")then g.TrailLimitDialog:Destroy()return end
-local dlg=N("Frame",{Name="TrailLimitDialog",Size=UDim2.fromOffset(200,140),Position=UDim2.fromOffset(50,60),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ},g)
-RC(dlg,10)
-STR(dlg,GR,1.2,0.3)
-N("TextLabel",{Size=UDim2.new(1,-44,0,22),Position=UDim2.fromOffset(10,4),BackgroundTransparency=1,Text="彈道上下限",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local x=N("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-26,0,4),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},dlg)
-RC(x,4)
-x.MouseButton1Click:Connect(function()dlg:Destroy()end)
-N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,34),BackgroundTransparency=1,Text="下限 -",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local minBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,32),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.min),ZIndex=POPZ+1},dlg)
-RC(minBox,4)
-N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,62),BackgroundTransparency=1,Text="上限 +",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local maxBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,60),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.max),ZIndex=POPZ+1},dlg)
-RC(maxBox,4)
-local statusLbl=N("TextLabel",{Size=UDim2.new(1,-20,0,16),Position=UDim2.fromOffset(10,88),BackgroundTransparency=1,Text="",TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=POPZ+1},dlg)
-local applyBtn=N("TextButton",{Size=UDim2.fromOffset(86,22),Position=UDim2.fromOffset(10,106),BackgroundColor3=ELc,Text="套用",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+1},dlg)
-RC(applyBtn,4)
-local closeBtn2=N("TextButton",{Size=UDim2.fromOffset(86,22),Position=UDim2.fromOffset(104,106),BackgroundColor3=ELc,Text="取消",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+1},dlg)
-RC(closeBtn2,4)
-closeBtn2.MouseButton1Click:Connect(function()dlg:Destroy()end)
-applyBtn.MouseButton1Click:Connect(function()
-local mn=tonumber((minBox.Text:gsub("[^%-%d%.]","")))
-local mx=tonumber((maxBox.Text:gsub("[^%-%d%.]","")))
-if not mn or not mx then statusLbl.Text="請輸入有效數字"return end
-if mn==mx then statusLbl.Text="下限不能等於上限"return end
-if mn>mx then mn,mx=mx,mn end
-LIMITS.min=mn
-LIMITS.max=mx
-for _,f in ipairs(refs)do pcall(f)end
-dlg:Destroy()
 end)
-end)
-local function trLimits()return LIMITS.min,LIMITS.max end
-slider(page,"透明度 %",L,trLimits,1,function()return T.opacity end,function(v)T.opacity=v end,refs)
 sl("線粗細","thickness",.04,.6,.02)
+sl("透明度 %","opacity",5,100,5)
 sl("顯示時間 (秒)","lifetime",.2,5,.1)
 local function serVal(v)
 if typeof(v)=="Color3"then return{_c=true,R=v.R,G=v.G,B=v.B}end
@@ -1564,7 +1518,6 @@ return{
 enabled=T.enabled,style=T.style,lifetime=T.lifetime,opacity=T.opacity,
 thickness=T.thickness,colorA=serVal(T.colorA),colorB=serVal(T.colorB),
 colorRatio=T.colorRatio,rainbow=T.rainbow,
-limits={min=LIMITS.min,max=LIMITS.max},
 }
 end
 getgenv().__trailApply=function(st)
@@ -1578,10 +1531,19 @@ T.colorA=st.colorA and desVal(st.colorA)or Color3.fromRGB(56,189,248)
 T.colorB=st.colorB and desVal(st.colorB)or Color3.fromRGB(232,121,249)
 T.colorRatio=tonumber(st.colorRatio)or 50
 T.rainbow=st.rainbow==true
-if type(st.limits)=="table"then
-if type(st.limits.min)=="number"then LIMITS.min=st.limits.min end
-if type(st.limits.max)=="number"then LIMITS.max=st.limits.max end
+for _,f in ipairs(refs)do pcall(f)end
+refreshStyleBtn()
 end
+getgenv().__trailReset=function()
+T.enabled=false
+T.style="gradient"
+T.lifetime=1.0
+T.opacity=100
+T.thickness=0.12
+T.colorA=Color3.fromRGB(56,189,248)
+T.colorB=Color3.fromRGB(232,121,249)
+T.colorRatio=50
+T.rainbow=false
 for _,f in ipairs(refs)do pcall(f)end
 refreshStyleBtn()
 end
@@ -1807,6 +1769,17 @@ end
 refreshAll()
 if st.playing==true and not Dance.playing then play()
 elseif st.playing==false and Dance.playing then stop()end
+end
+getgenv().__danceReset=function()
+stop()
+Dance.speed=1
+Dance.selected=1
+dances={
+{name="動作一",id="rbxassetid://120775782281396"},
+{name="動作二",id="rbxassetid://112084042063926"},
+{name="動作三",id="rbxassetid://135373056067761"},
+}
+refreshAll()
 end
 table.insert(onClose,function()stop()end)
 end
