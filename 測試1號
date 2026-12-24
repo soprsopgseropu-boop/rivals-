@@ -302,17 +302,19 @@ for k,v in pairs(Settings)do d[k]=v end
 if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
 if getgenv().__trailSer then d._trail=getgenv().__trailSer() end
 if getgenv().__limitsGet then d._limits=getgenv().__limitsGet() end
+if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
 end
 local function applySnapshot(d)
 for k,v in pairs(d)do
-if k~="_ui"and k~="_cross"and k~="_trail"and k~="_limits"then Settings[k]=v end
+if k~="_ui"and k~="_cross"and k~="_trail"and k~="_limits"and k~="_dance"then Settings[k]=v end
 end
 for _,fn in pairs(allRefreshers)do pcall(fn)end
 if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cross) end
 if d._trail and getgenv().__trailApply then pcall(getgenv().__trailApply,d._trail) end
 if d._limits and getgenv().__limitsApply then pcall(getgenv().__limitsApply,d._limits) end
+if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._dance) end
 local q=d._ui
 if type(q)=="table"and type(q.x)=="number"then
 local vs=Workspace.CurrentCamera.ViewportSize
@@ -379,8 +381,13 @@ refreshSel()
 makeButton(p,"執行",L,function()
 local s=DB.selected and DB.saves[DB.selected]
 if not s then ts("請先選擇存檔")return end
+local wasOn=repeatOn
+if wasOn then repeatOn=false end
 applySnapshot(s)
 ts("已執行："..DB.selected)
+if wasOn then
+task.delay(2,function()repeatOn=true end)
+end
 end)
 makeButton(p,"刪除",L,function()
 if not DB.selected then ts("請先選擇存檔")return end
@@ -1531,15 +1538,15 @@ return T.style
 end
 local function refreshStyleBtn()styleBtn.Text="樣式："..styleName()end
 styleBtn=makeButton(page,"樣式：",L,function()
-if gui:FindFirstChild("TrailStyleList")then gui.TrailStyleList:Destroy()return end
+if g:FindFirstChild("TrailStyleList")then g.TrailStyleList:Destroy()return end
 local pos=styleBtn.AbsolutePosition
-local lf=N("Frame",{Name="TrailStyleList",Size=UDim2.fromOffset(180,#STYLES*26+8),Position=UDim2.fromOffset(pos.X,pos.Y+styleBtn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=300},gui)
-RC(lf,8)
-STR(lf,GR,1,0.3)
+local lf=u("Frame",{Name="TrailStyleList",Size=UDim2.fromOffset(180,#STYLES*26+8),Position=UDim2.fromOffset(pos.X,pos.Y+styleBtn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=300},g)
+rc(lf,8)
+st(lf,GR,1,0.3)
 for i,st in ipairs(STYLES)do
-local r=N("TextButton",{Size=UDim2.new(1,-8,0,24),Position=UDim2.fromOffset(4,4+(i-1)*26),BackgroundColor3=st[1]==T.style and W or ELc,Text=st[2],TextColor3=st[1]==T.style and BK or W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=301},lf)
-RC(r,4)
-STR(r,GR,1,0.5)
+local r=u("TextButton",{Size=UDim2.new(1,-8,0,24),Position=UDim2.fromOffset(4,4+(i-1)*26),BackgroundColor3=st[1]==T.style and W or ELc,Text=st[2],TextColor3=st[1]==T.style and BK or W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=301},lf)
+rc(r,4)
+st(r,GR,1,0.5)
 r.MouseButton1Click:Connect(function()
 T.style=st[1]
 refreshStyleBtn()
@@ -1755,9 +1762,9 @@ local d=dances[Dance.selected]
 selBtn.Text="動作："..(d and d.name or "無")
 end
 selBtn=makeButton(page,"",L,function()
-if gui:FindFirstChild("DanceList")then gui.DanceList:Destroy()return end
+if g:FindFirstChild("DanceList")then g.DanceList:Destroy()return end
 local pos=selBtn.AbsolutePosition
-local lf=u("ScrollingFrame",{Name="DanceList",Size=UDim2.fromOffset(180,math.min(#dances,5)*28+8),Position=UDim2.fromOffset(pos.X,pos.Y+selBtn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=300,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},gui)
+local lf=u("ScrollingFrame",{Name="DanceList",Size=UDim2.fromOffset(180,math.min(#dances,5)*28+8),Position=UDim2.fromOffset(pos.X,pos.Y+selBtn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=300,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},g)
 rc(lf,8)
 n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf)
 for i,d in ipairs(dances)do
@@ -1770,8 +1777,7 @@ refreshSel()
 lf:Destroy()
 if Dance.playing then startOnChar()end
 end)
-local del=u("TextButton",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(1,-24,.5,-11),BackgroundColor3=Color3.fromRGB(80,30,30),TextColor3=W,Text=Enum.Font.GothamBold,TextSize=12,Text="×",AutoButtonColor=false,BorderSizePixel=0,ZIndex=302},row)
-del.Text="×"
+local del=u("TextButton",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(1,-24,.5,-11),BackgroundColor3=Color3.fromRGB(80,30,30),TextColor3=W,Font=Enum.Font.GothamBold,TextSize=12,Text="×",AutoButtonColor=false,BorderSizePixel=0,ZIndex=302},row)
 rc(del,4)
 del.MouseButton1Click:Connect(function()
 if Dance.playing and Dance.selected==i then stop()end
@@ -1827,17 +1833,4 @@ local okT,errT=pcall(buildTrail,pgs[9])
 if not okT then
 warn("彈道",errT)
 u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="彈道載入失敗："..tostring(errT),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[9])
-end
-if getgenv().__danceGet then
-local oldSnap=snapshotAll
-snapshotAll=function()
-local d=oldSnap()
-d._dance=getgenv().__danceGet()
-return d
-end
-local oldApply=applySnapshot
-applySnapshot=function(d)
-oldApply(d)
-if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._dance)end
-end
 end
