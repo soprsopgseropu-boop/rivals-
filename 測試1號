@@ -1,3 +1,4 @@
+warn("[7X] script start")
 local Players=game:GetService("Players")
 local U=game:GetService("UserInputService")
 local TS=game:GetService("TweenService")
@@ -863,9 +864,230 @@ winValBox.Text=tostring(Settings.WinStreakValue)
 end)
 table.insert(allRefreshers,function()winValBox.Text=tostring(Settings.WinStreakValue)end)
 end
-local okS,errS=pcall(buildSpoof,pgs[7])
-if not okS then warn("偽裝",errS)end
-warn("[PART1_END]")
+local function buildSound(page)
+local SOUND_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E9%9F%B3%E6%95%88"
+local Snd={
+HitNotifs=false,
+NotifDuration=3,
+HitSounds=false,
+SelectedHitSound="锈病爆头",
+HitSoundVolume=50,
+KillSounds=false,
+SelectedKillSound="锈病爆头",
+KillSoundVolume=50,
+SoundName="",
+SoundID="",
+MuteAllSound=false,
+}
+local Sounds={
+["锈病爆头"]="rbxassetid://5043539486",
+["CS爆头"]="rbxassetid://5764885315",
+["我的世界"]="rbxassetid://5869422451",
+["堡垒之夜"]="rbxassetid://130791043",
+["放屁"]="rbxassetid://130833677",
+["那搭那he"]="rbxassetid://135097031120155",
+["雜魚（慎用）"]="rbxassetid://85561334306132",
+}
+local CustomSounds={}
+local HiddenSounds={}
+local featureLoaded=false
+local function loadFeature()
+if featureLoaded then return true end
+local ok,err=pcall(function()
+loadstring(game:HttpGet(SOUND_URL))()
+end)
+if not ok then
+warn("[Sound] 功能加載失敗: "..tostring(err))
+return false
+end
+featureLoaded=true
+if getgenv().SoundPanelSettings then
+for k,v in pairs(getgenv().SoundPanelSettings)do
+if Snd[k]~=nil then Snd[k]=v end
+end
+end
+if getgenv().SoundCustomSounds then CustomSounds=getgenv().SoundCustomSounds end
+if getgenv().SoundHiddenSounds then HiddenSounds=getgenv().SoundHiddenSounds end
+return true
+end
+local function syncToFeature(key)
+if not featureLoaded then return end
+local fs=getgenv().SoundPanelSettings
+if fs then fs[key]=Snd[key]end
+if key=="MuteAllSound"and getgenv().SoundToggleMuteAll then
+getgenv().SoundToggleMuteAll(Snd[key])
+end
+end
+local L=newLayout()
+local refs={}
+local function refreshAll()for _,f in ipairs(refs)do pcall(f)end end
+local function sndCheck(text,key)
+local row=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
+local box=u("TextButton",{Size=UDim2.fromOffset(16,16),Position=UDim2.new(0,3,.5,-8),Text="",TextColor3=BK,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},row)
+rc(box,4)
+st(box,GR,1,.5)
+u("TextLabel",{Size=UDim2.new(1,-26,1,0),Position=UDim2.fromOffset(24,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
+local function upd()box.BackgroundColor3=Snd[key]and W or ELc box.Text=Snd[key]and"✓"or""end
+upd()
+table.insert(refs,upd)
+box.Activated:Connect(function()
+if not Snd[key]then
+if not loadFeature()then return end
+Snd[key]=true
+else
+Snd[key]=false
+end
+syncToFeature(key)
+upd()
+end)
+end
+local function sndSlider(text,key,mn,mx,step,suf)
+slider(page,text,L,function()return mn,mx end,step or 1,function()return Snd[key]end,function(v)
+Snd[key]=v
+syncToFeature(key)
+end,refs)
+end
+local function sndInput(text,key,onlyNum)
+local box=makeInput(page,text,L)
+box.Text=tostring(Snd[key]or"")
+box.FocusLost:Connect(function()
+if onlyNum then
+Snd[key]=tonumber(box.Text)or Snd[key]
+box.Text=tostring(Snd[key])
+else
+Snd[key]=box.Text
+end
+syncToFeature(key)
+end)
+table.insert(refs,function()
+if box:IsFocused()then return end
+box.Text=tostring(Snd[key]or"")
+end)
+end
+local function sndDropdown(text,key)
+local btn=makeButton(page,text.."："..tostring(Snd[key]),L,function()
+if g:FindFirstChild("SndDrop_"..key)then g["SndDrop_"..key]:Destroy()return end
+local list={}
+for k in pairs(Sounds)do
+if not HiddenSounds[k]then table.insert(list,k)end
+end
+for k in pairs(CustomSounds)do
+if not HiddenSounds[k]then table.insert(list,k)end
+end
+table.sort(list)
+if #list==0 then ts("沒有可用音效")return end
+local pos=btn.AbsolutePosition
+local lf=u("ScrollingFrame",{Name="SndDrop_"..key,Size=UDim2.fromOffset(180,math.min(#list,5)*24+8),Position=UDim2.fromOffset(pos.X,pos.Y+btn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},g)
+rc(lf,8)
+n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf)
+for i,name in ipairs(list)do
+local row=u("Frame",{Size=UDim2.new(1,-8,0,22),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
+local sel=u("TextButton",{Size=UDim2.new(1,-24,1,0),BackgroundColor3=(Snd[key]==name)and W or ELc,Text=name,TextColor3=(Snd[key]==name)and BK or W,TextSize=11,Font=Enum.Font.Gotham,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
+rc(sel,4)
+sel.MouseButton1Click:Connect(function()
+Snd[key]=name
+syncToFeature(key)
+btn.Text=text.."："..tostring(Snd[key])
+lf:Destroy()
+end)
+local del=u("TextButton",{Size=UDim2.fromOffset(20,20),Position=UDim2.new(1,-22,.5,-10),BackgroundColor3=ELc,Text="×",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
+rc(del,4)
+del.MouseButton1Click:Connect(function()
+HiddenSounds[name]=true
+if Snd.SelectedHitSound==name then Snd.SelectedHitSound="锈病爆头"end
+if Snd.SelectedKillSound==name then Snd.SelectedKillSound="锈病爆头"end
+syncToFeature("SelectedHitSound")
+syncToFeature("SelectedKillSound")
+if key=="SelectedHitSound"then btn.Text=text.."："..tostring(Snd[key])end
+lf:Destroy()
+end)
+end
+end)
+table.insert(refs,function()
+btn.Text=text.."："..tostring(Snd[key])
+end)
+end
+label(page,"── 音效設定 ──",L)
+sndCheck("啟用命中/擊殺提示","HitNotifs")
+sndSlider("提示顯示時間","NotifDuration",1,20,1,"s")
+sndCheck("啟用命中音效","HitSounds")
+sndDropdown("命中音效選擇","SelectedHitSound")
+sndSlider("命中音效音量","HitSoundVolume",0,200,1,"%")
+sndCheck("啟用擊殺音效","KillSounds")
+sndDropdown("擊殺音效選擇","SelectedKillSound")
+sndSlider("擊殺音效音量","KillSoundVolume",0,200,1,"%")
+sndInput("音效名稱","SoundName",false)
+sndInput("音效ID","SoundID",true)
+makeButton(page,"創建音效",L,function()
+if not loadFeature()then return end
+local name=Snd.SoundName
+local id=tonumber(Snd.SoundID)
+if not name or name==""then ts("請輸入音效名稱")return end
+if not id then ts("音效ID只能是數字")return end
+CustomSounds[name]="rbxassetid://"..tostring(id)
+HiddenSounds[name]=nil
+if getgenv().SoundCustomSounds then getgenv().SoundCustomSounds[name]=CustomSounds[name]end
+if getgenv().SoundEnsurePool then getgenv().SoundEnsurePool("rbxassetid://"..tostring(id))end
+ts("已創建音效："..name)
+end)
+sndCheck("一鍵靜音遊戲聲音","MuteAllSound")
+getgenv().__soundSer=function()
+local cs={}
+for k,v in pairs(CustomSounds)do cs[k]=v end
+local hs={}
+for k,v in pairs(HiddenSounds)do hs[k]=v end
+local out={}
+for k,v in pairs(Snd)do out[k]=v end
+out._custom=cs
+out._hidden=hs
+return out
+end
+getgenv().__soundApply=function(st)
+if type(st)~="table"then return end
+for k,v in pairs(st)do
+if k~="_custom"and k~="_hidden"then
+if Snd[k]~=nil then Snd[k]=v end
+end
+end
+if type(st._custom)=="table"then
+CustomSounds={}
+for k,v in pairs(st._custom)do CustomSounds[k]=v end
+if getgenv().SoundCustomSounds then
+for k,v in pairs(CustomSounds)do getgenv().SoundCustomSounds[k]=v end
+end
+end
+if type(st._hidden)=="table"then
+HiddenSounds={}
+for k,v in pairs(st._hidden)do HiddenSounds[k]=v end
+end
+for k,v in pairs(Snd)do syncToFeature(k)end
+refreshAll()
+end
+getgenv().__soundReset=function()
+for k,v in pairs({
+HitNotifs=false,
+NotifDuration=3,
+HitSounds=false,
+SelectedHitSound="锈病爆头",
+HitSoundVolume=50,
+KillSounds=false,
+SelectedKillSound="锈病爆头",
+KillSoundVolume=50,
+SoundName="",
+SoundID="",
+MuteAllSound=false,
+})do Snd[k]=v end
+CustomSounds={}
+HiddenSounds={}
+if featureLoaded then
+for k,v in pairs(Snd)do syncToFeature(k)end
+end
+refreshAll()
+end
+table.insert(onClose,function()
+featureLoaded=false
+end)
+end
 local function buildCross(page)
 local Players=game:GetService("Players")
 local RunService=game:GetService("RunService")
@@ -1982,16 +2204,6 @@ T.enabled=false
 if T.fx then T.fx:Destroy()end
 end)
 end
-local okC,errC=pcall(buildCross,pgs[10])
-if not okC then
-warn("準心",errC)
-u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="準心載入失敗："..tostring(errC),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[10])
-end
-local okT,errT=pcall(buildTrail,pgs[9])
-if not okT then
-warn("彈道",errT)
-u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="彈道載入失敗："..tostring(errT),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[9])
-end
 local function buildDance(page)
 local Players=game:GetService("Players")
 local RunService=game:GetService("RunService")
@@ -2232,244 +2444,19 @@ refreshAll()
 end
 table.insert(onClose,function()stop()end)
 end
-local function buildSound(page)
-local SOUND_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E9%9F%B3%E6%95%88"
-local Snd={
-HitNotifs=false,
-NotifDuration=3,
-HitSounds=false,
-SelectedHitSound="锈病爆头",
-HitSoundVolume=50,
-KillSounds=false,
-SelectedKillSound="锈病爆头",
-KillSoundVolume=50,
-SoundName="",
-SoundID="",
-MuteAllSound=false,
-}
-local Sounds={
-["锈病爆头"]="rbxassetid://5043539486",
-["CS爆头"]="rbxassetid://5764885315",
-["我的世界"]="rbxassetid://5869422451",
-["堡垒之夜"]="rbxassetid://130791043",
-["放屁"]="rbxassetid://130833677",
-["那搭那he"]="rbxassetid://135097031120155",
-["雜魚（慎用）"]="rbxassetid://85561334306132",
-}
-local CustomSounds={}
-local HiddenSounds={}
-local featureLoaded=false
-local function loadFeature()
-if featureLoaded then return true end
-local ok,err=pcall(function()
-loadstring(game:HttpGet(SOUND_URL))()
-end)
+local function safeBuild(name,fn,page)
+local ok,err=pcall(fn,page)
 if not ok then
-warn("[Sound] 功能加載失敗: "..tostring(err))
-return false
-end
-featureLoaded=true
-if getgenv().SoundPanelSettings then
-for k,v in pairs(getgenv().SoundPanelSettings)do
-if Snd[k]~=nil then Snd[k]=v end
+warn("["..name.."]",err)
+local lbl=u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text=name.."載入失敗："..tostring(err),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},page)
+return lbl
 end
 end
-if getgenv().SoundCustomSounds then CustomSounds=getgenv().SoundCustomSounds end
-if getgenv().SoundHiddenSounds then HiddenSounds=getgenv().SoundHiddenSounds end
-return true
-end
-local function syncToFeature(key)
-if not featureLoaded then
-if getgenv().SoundPanelSettings then
-if getgenv().SoundPanelSettings[key]==nil then
-getgenv().SoundPanelSettings[key]=Snd[key]
-end
-end
-return
-end
-local fs=getgenv().SoundPanelSettings
-if fs then fs[key]=Snd[key]end
-if key=="MuteAllSound"and getgenv().SoundToggleMuteAll then
-getgenv().SoundToggleMuteAll(Snd[key])
-end
-end
-local L=newLayout()
-local refs={}
-local function refreshAll()for _,f in ipairs(refs)do pcall(f)end end
-local function sndCheck(text,key)
-local row=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
-local box=u("TextButton",{Size=UDim2.fromOffset(16,16),Position=UDim2.new(0,3,.5,-8),Text="",TextColor3=BK,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},row)
-rc(box,4)
-st(box,GR,1,.5)
-u("TextLabel",{Size=UDim2.new(1,-26,1,0),Position=UDim2.fromOffset(24,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
-local function upd()box.BackgroundColor3=Snd[key]and W or ELc box.Text=Snd[key]and"✓"or""end
-upd()
-table.insert(refs,upd)
-box.Activated:Connect(function()
-if not Snd[key]then
-if not loadFeature()then return end
-Snd[key]=true
-else
-Snd[key]=false
-end
-syncToFeature(key)
-upd()
-end)
-end
-local function sndSlider(text,key,mn,mx,step,suf)
-slider(page,text,L,function()return mn,mx end,step or 1,function()return Snd[key]end,function(v)
-Snd[key]=v
-syncToFeature(key)
-end,refs)
-end
-local function sndInput(text,key,onlyNum)
-local box=makeInput(page,text,L)
-box.Text=tostring(Snd[key]or"")
-box.FocusLost:Connect(function()
-if onlyNum then
-Snd[key]=tonumber(box.Text)or Snd[key]
-box.Text=tostring(Snd[key])
-else
-Snd[key]=box.Text
-end
-syncToFeature(key)
-end)
-table.insert(refs,function()
-if box:IsFocused()then return end
-box.Text=tostring(Snd[key]or"")
-end)
-end
-local function sndDropdown(text,key)
-local btn=makeButton(page,text.."："..tostring(Snd[key]),L,function()
-if g:FindFirstChild("SndDrop_"..key)then g["SndDrop_"..key]:Destroy()return end
-local list={}
-for k in pairs(Sounds)do
-if not HiddenSounds[k]then table.insert(list,k)end
-end
-for k in pairs(CustomSounds)do
-if not HiddenSounds[k]then table.insert(list,k)end
-end
-table.sort(list)
-if #list==0 then ts("沒有可用音效")return end
-local pos=btn.AbsolutePosition
-local lf=u("ScrollingFrame",{Name="SndDrop_"..key,Size=UDim2.fromOffset(180,math.min(#list,5)*24+8),Position=UDim2.fromOffset(pos.X,pos.Y+btn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},g)
-rc(lf,8)
-n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf)
-for i,name in ipairs(list)do
-local row=u("Frame",{Size=UDim2.new(1,-8,0,22),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
-local sel=u("TextButton",{Size=UDim2.new(1,-24,1,0),BackgroundColor3=(Snd[key]==name)and W or ELc,Text=name,TextColor3=(Snd[key]==name)and BK or W,TextSize=11,Font=Enum.Font.Gotham,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(sel,4)
-sel.MouseButton1Click:Connect(function()
-Snd[key]=name
-syncToFeature(key)
-btn.Text=text.."："..tostring(Snd[key])
-lf:Destroy()
-end)
-local del=u("TextButton",{Size=UDim2.fromOffset(20,20),Position=UDim2.new(1,-22,.5,-10),BackgroundColor3=ELc,Text="×",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(del,4)
-del.MouseButton1Click:Connect(function()
-HiddenSounds[name]=true
-if Snd.SelectedHitSound==name then Snd.SelectedHitSound="锈病爆头"end
-if Snd.SelectedKillSound==name then Snd.SelectedKillSound="锈病爆头"end
-syncToFeature("SelectedHitSound")
-syncToFeature("SelectedKillSound")
-if key=="SelectedHitSound"then btn.Text=text.."："..tostring(Snd[key])end
-lf:Destroy()
-end)
-end
-end)
-table.insert(refs,function()
-btn.Text=text.."："..tostring(Snd[key])
-end)
-end
-label(page,"── 音效設定 ──",L)
-sndCheck("啟用命中/擊殺提示","HitNotifs")
-sndSlider("提示顯示時間","NotifDuration",1,20,1,"s")
-sndCheck("啟用命中音效","HitSounds")
-sndDropdown("命中音效選擇","SelectedHitSound")
-sndSlider("命中音效音量","HitSoundVolume",0,200,1,"%")
-sndCheck("啟用擊殺音效","KillSounds")
-sndDropdown("擊殺音效選擇","SelectedKillSound")
-sndSlider("擊殺音效音量","KillSoundVolume",0,200,1,"%")
-sndInput("音效名稱","SoundName",false)
-sndInput("音效ID","SoundID",true)
-makeButton(page,"創建音效",L,function()
-if not loadFeature()then return end
-local name=Snd.SoundName
-local id=tonumber(Snd.SoundID)
-if not name or name==""then ts("請輸入音效名稱")return end
-if not id then ts("音效ID只能是數字")return end
-CustomSounds[name]="rbxassetid://"..tostring(id)
-HiddenSounds[name]=nil
-if getgenv().SoundCustomSounds then getgenv().SoundCustomSounds[name]=CustomSounds[name]end
-if getgenv().SoundEnsurePool then getgenv().SoundEnsurePool("rbxassetid://"..tostring(id))end
-ts("已創建音效："..name)
-end)
-sndCheck("一鍵靜音遊戲聲音","MuteAllSound")
-getgenv().__soundSer=function()
-local cs={}
-for k,v in pairs(CustomSounds)do cs[k]=v end
-local hs={}
-for k,v in pairs(HiddenSounds)do hs[k]=v end
-local out={}
-for k,v in pairs(Snd)do out[k]=v end
-out._custom=cs
-out._hidden=hs
-return out
-end
-getgenv().__soundApply=function(st)
-if type(st)~="table"then return end
-for k,v in pairs(st)do
-if k~="_custom"and k~="_hidden"then
-if Snd[k]~=nil then Snd[k]=v end
-end
-end
-if type(st._custom)=="table"then
-CustomSounds={}
-for k,v in pairs(st._custom)do CustomSounds[k]=v end
-if getgenv().SoundCustomSounds then
-for k,v in pairs(CustomSounds)do getgenv().SoundCustomSounds[k]=v end
-end
-end
-if type(st._hidden)=="table"then
-HiddenSounds={}
-for k,v in pairs(st._hidden)do HiddenSounds[k]=v end
-end
-for k,v in pairs(Snd)do syncToFeature(k)end
-refreshAll()
-end
-getgenv().__soundReset=function()
-for k,v in pairs({
-HitNotifs=false,
-NotifDuration=3,
-HitSounds=false,
-SelectedHitSound="锈病爆头",
-HitSoundVolume=50,
-KillSounds=false,
-SelectedKillSound="锈病爆头",
-KillSoundVolume=50,
-SoundName="",
-SoundID="",
-MuteAllSound=false,
-})do Snd[k]=v end
-CustomSounds={}
-HiddenSounds={}
-if featureLoaded then
-for k,v in pairs(Snd)do syncToFeature(k)end
-end
-refreshAll()
-end
-table.insert(onClose,function()
-featureLoaded=false
-end)
-end
-local okD,errD=pcall(buildDance,pgs[8])
-if not okD then warn("動作播放器",errD)end
-local okSnd,errSnd=pcall(buildSound,pgs[6])
-if not okSnd then
-warn("音效",errSnd)
-u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="音效載入失敗："..tostring(errSnd),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[6])
-end
+safeBuild("偽裝",buildSpoof,pgs[7])
+safeBuild("音效",buildSound,pgs[6])
+safeBuild("動作播放器",buildDance,pgs[8])
+safeBuild("彈道",buildTrail,pgs[9])
+safeBuild("準心",buildCross,pgs[10])
 task.spawn(function()
 if repeatOn and savedState then
 task.wait(0.5)
@@ -2492,4 +2479,4 @@ end
 end
 end
 end)
-warn("[PART2_END]")
+warn("[7X] UI ready")
