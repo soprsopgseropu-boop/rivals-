@@ -17,7 +17,6 @@ local W,BK=Color3.new(1,1,1),Color3.new(0,0,0)
 local BG,BG2,HB=Color3.fromRGB(10,10,10),Color3.fromRGB(16,16,16),Color3.fromRGB(20,20,20)
 local ELc,GR,GLOW=Color3.fromRGB(34,34,34),Color3.fromRGB(150,150,150),Color3.fromRGB(200,200,200)
 local onClose={}
-local repeatSave
 local function n(c,p,r)local o=Instance.new(c)for k,v in pairs(p)do o[k]=v end o.Parent=r return o end
 local function u(c,p,r)p.ZIndex=p.ZIndex or Z return n(c,p,r)end
 local function rc(o,r)n("UICorner",{CornerRadius=UDim.new(0,r)},o)end
@@ -278,24 +277,8 @@ table.insert(refs,upd)
 end
 local hasFS=type(writefile)=="function"and type(readfile)=="function"and type(isfile)=="function"
 local allRefreshers={}
-local DB={saves={},order={},selected=nil}
-local function persist()
-if not hasFS then return end
-pcall(function()writefile(FILE,HttpService:JSONEncode(DB))end)
-end
-if hasFS then
-pcall(function()
-if isfile(FILE)then
-local t=HttpService:JSONDecode(readfile(FILE))
-if type(t)=="table"and type(t.saves)=="table"then
-DB.saves=t.saves
-DB.order=type(t.order)=="table"and t.order or{}
-DB.selected=t.selected
-end
-end
-end)
-end
-if not(DB.selected and DB.saves[DB.selected])then DB.selected=nil end
+local repeatOn=false
+local savedState=nil
 local function snapshotAll()
 local d={}
 for k,v in pairs(Settings)do d[k]=v end
@@ -306,7 +289,13 @@ if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
 end
+local function saveNow()
+if not hasFS then return end
+savedState=snapshotAll()
+pcall(function()writefile(FILE,HttpService:JSONEncode({state=savedState,auto=repeatOn}))end)
+end
 local function applySnapshot(d)
+if type(d)~="table"then return end
 for k,v in pairs(d)do
 if k~="_ui"and k~="_cross"and k~="_trail"and k~="_limits"and k~="_dance"then Settings[k]=v end
 end
@@ -328,84 +317,42 @@ m.Size=menuSize
 end
 end
 end
-local repeatOn=false
-repeatSave=function()
-if repeatOn and DB.selected and DB.saves[DB.selected]then
-DB.saves[DB.selected]=snapshotAll()
-persist()
+if hasFS then
+pcall(function()
+if isfile(FILE)then
+local t=HttpService:JSONDecode(readfile(FILE))
+if type(t)=="table"then
+if type(t.state)=="table"then savedState=t.state end
+if type(t.auto)=="boolean"then repeatOn=t.auto end
 end
+end
+end)
 end
 do
 local p=pgs[11]
 local L=newLayout()
-local nameBox=makeInput(p,"名稱",L)
-nameBox.PlaceholderText="輸入名稱"
-local selBtn
-local listItems={}
-local function closeList()
-for _,x in ipairs(listItems)do x:Destroy()end
-listItems={}
-end
-local function refreshSel()selBtn.Text="選擇："..(DB.selected or"無")end
-makeButton(p,"創建",L,function()
-local name=nameBox.Text:gsub("^%s+",""):gsub("%s+$","")
-if name==""or not utf8.len(name)then ts("請輸入名稱")return end
-if utf8.len(name)>20 then name=name:sub(1,utf8.offset(name,21)-1)end
-if DB.saves[name]then ts("名稱已存在")return end
-DB.saves[name]=snapshotAll()
-if not table.find(DB.order,name)then table.insert(DB.order,name)end
-DB.selected=name
-persist()
-closeList()
-refreshSel()
-ts(hasFS and"已創建"or"已創建(無檔案權限,關閉後消失)")
-end)
-selBtn=makeButton(p,"",L,function()
-if #listItems>0 then closeList()return end
-local order=selBtn.LayoutOrder
-local names={}
-for nm in pairs(DB.saves)do table.insert(names,nm)end
-table.sort(names)
-for _,nm in ipairs(names)do
-local it=makeButton(p,"› "..nm,function()return order end,function()
-DB.selected=nm
-persist()
-closeList()
-refreshSel()
-end)
-table.insert(listItems,it)
-end
-if #listItems==0 then ts("沒有存檔")end
-end)
-refreshSel()
-makeButton(p,"執行",L,function()
-local s=DB.selected and DB.saves[DB.selected]
-if not s then ts("請先選擇存檔")return end
-local wasOn=repeatOn
-if wasOn then repeatOn=false end
-applySnapshot(s)
-ts("已執行："..DB.selected)
-if wasOn then
-task.delay(2,function()repeatOn=true end)
-end
-end)
-makeButton(p,"刪除",L,function()
-if not DB.selected then ts("請先選擇存檔")return end
-DB.saves[DB.selected]=nil
-for i,nm in ipairs(DB.order)do if nm==DB.selected then table.remove(DB.order,i)break end end
-DB.selected=nil
-repeatOn=false
-for _,f in pairs(allRefreshers)do f()end
-persist()
-closeList()
-refreshSel()
-ts("已刪除")
-end)
+label(p,"── 自動儲存 ──",L)
 checkRow(p,"重複儲存",L,function()return repeatOn end,function(v)
-if v and not(DB.selected and DB.saves[DB.selected])then ts("請先選擇存檔")return end
 repeatOn=v
-ts(v and"重複儲存：開"or"重複儲存：關")
+if hasFS then
+saveNow()
+ts(v and"已儲存當前設置(自動)"or"已停止自動儲存")
+else
+ts("無檔案權限")
+end
 end,allRefreshers)
+makeButton(p,"立即儲存",L,function()
+if hasFS then saveNow()ts("已儲存")else ts("無檔案權限")end
+end)
+makeButton(p,"清除存檔",L,function()
+if hasFS and isfile(FILE)then
+pcall(function()delfile(FILE)end)
+end
+savedState=nil
+repeatOn=false
+ts("已清除")
+end)
+u("TextLabel",{Size=UDim2.new(1,-6,0,40),BackgroundTransparency=1,Text="開啟重複儲存後\n每次變更都會自動保存",TextColor3=GR,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=L()},p)
 end
 do
 local p=pgs[1]
@@ -441,7 +388,7 @@ local x=math.clamp(p.X.Offset+d.X,0,math.max(0,vs.X-38))
 local y=math.clamp(p.Y.Offset+d.Y,0,math.max(0,vs.Y-30))
 ob.Position=UDim2.fromOffset(x,y)
 m.Position=UDim2.fromOffset(x+38,y)
-end,function()if mv then repeatSave()end end)
+end,function()if mv and repeatOn then saveNow()end end)
 end)
 end
 dg(ob)dg(h)
@@ -1081,18 +1028,18 @@ savePresetFile()
 end)
 checkRow(page,"實時更新",L,function()return liveAutoApply end,function(v)liveAutoApply=v end,refs)
 btn("上下限",function()
-if gui:FindFirstChild("LimitDialog")then gui.LimitDialog:Destroy()return end
-local dlg=N("Frame",{Name="LimitDialog",Size=UDim2.fromOffset(200,140),Position=UDim2.fromOffset(50,60),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=200},gui)
+if g:FindFirstChild("LimitDialog")then g.LimitDialog:Destroy()return end
+local dlg=N("Frame",{Name="LimitDialog",Size=UDim2.fromOffset(200,140),Position=UDim2.fromOffset(50,60),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=200},g)
 RC(dlg,10)
 STR(dlg,GR,1.2,0.3)
 N("TextLabel",{Size=UDim2.new(1,-44,0,22),Position=UDim2.fromOffset(10,4),BackgroundTransparency=1,Text="上下限設定",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
 local x=N("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-26,0,4),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=202},dlg)
 RC(x,4)
 x.MouseButton1Click:Connect(function()dlg:Destroy()end)
-N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,34),BackgroundTransparency=1,Text="下限",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
+N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,34),BackgroundTransparency=1,Text="下限 -",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
 local minBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,32),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.min),ZIndex=201},dlg)
 RC(minBox,4)
-N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,62),BackgroundTransparency=1,Text="上限",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
+N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,62),BackgroundTransparency=1,Text="上限 +",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
 local maxBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,60),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.max),ZIndex=201},dlg)
 RC(maxBox,4)
 local statusLbl=N("TextLabel",{Size=UDim2.new(1,-20,0,16),Position=UDim2.fromOffset(10,88),BackgroundTransparency=1,Text="",TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
@@ -1247,6 +1194,7 @@ local T = {
 }
 T.rp.FilterType = Enum.RaycastFilterType.Exclude
 T.rp.RespectCanCollide = false
+local LIMITS={min=-40,max=100}
 local FC
 pcall(function()
     local ps = lp:FindFirstChild("PlayerScripts")
@@ -1555,8 +1503,42 @@ end)
 end
 end)
 refreshStyleBtn()
+makeButton(page,"上下限",L,function()
+if g:FindFirstChild("TrailLimitDialog")then g.TrailLimitDialog:Destroy()return end
+local dlg=N("Frame",{Name="TrailLimitDialog",Size=UDim2.fromOffset(200,140),Position=UDim2.fromOffset(50,60),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=200},g)
+RC(dlg,10)
+STR(dlg,GR,1.2,0.3)
+N("TextLabel",{Size=UDim2.new(1,-44,0,22),Position=UDim2.fromOffset(10,4),BackgroundTransparency=1,Text="彈道上下限",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
+local x=N("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-26,0,4),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=202},dlg)
+RC(x,4)
+x.MouseButton1Click:Connect(function()dlg:Destroy()end)
+N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,34),BackgroundTransparency=1,Text="下限 -",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
+local minBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,32),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.min),ZIndex=201},dlg)
+RC(minBox,4)
+N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,62),BackgroundTransparency=1,Text="上限 +",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
+local maxBox=N("TextBox",{Size=UDim2.fromOffset(120,22),Position=UDim2.fromOffset(66,60),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.max),ZIndex=201},dlg)
+RC(maxBox,4)
+local statusLbl=N("TextLabel",{Size=UDim2.new(1,-20,0,16),Position=UDim2.fromOffset(10,88),BackgroundTransparency=1,Text="",TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=201},dlg)
+local applyBtn=N("TextButton",{Size=UDim2.fromOffset(86,22),Position=UDim2.fromOffset(10,106),BackgroundColor3=ELc,Text="套用",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=201},dlg)
+RC(applyBtn,4)
+local closeBtn2=N("TextButton",{Size=UDim2.fromOffset(86,22),Position=UDim2.fromOffset(104,106),BackgroundColor3=ELc,Text="取消",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=201},dlg)
+RC(closeBtn2,4)
+closeBtn2.MouseButton1Click:Connect(function()dlg:Destroy()end)
+applyBtn.MouseButton1Click:Connect(function()
+local mn=tonumber((minBox.Text:gsub("[^%-%d%.]","")))
+local mx=tonumber((maxBox.Text:gsub("[^%-%d%.]","")))
+if not mn or not mx then statusLbl.Text="請輸入有效數字"return end
+if mn==mx then statusLbl.Text="下限不能等於上限"return end
+if mn>mx then mn,mx=mx,mn end
+LIMITS.min=mn
+LIMITS.max=mx
+for _,f in ipairs(refs)do pcall(f)end
+dlg:Destroy()
+end)
+end)
+local function trLimits()return LIMITS.min,LIMITS.max end
+slider(page,"透明度 %",L,trLimits,1,function()return T.opacity end,function(v)T.opacity=v end,refs)
 sl("線粗細","thickness",.04,.6,.02)
-sl("透明度 %","opacity",5,100,5)
 sl("顯示時間 (秒)","lifetime",.2,5,.1)
 local function serVal(v)
 if typeof(v)=="Color3"then return{_c=true,R=v.R,G=v.G,B=v.B}end
@@ -1581,6 +1563,7 @@ return{
 enabled=T.enabled,style=T.style,lifetime=T.lifetime,opacity=T.opacity,
 thickness=T.thickness,colorA=serVal(T.colorA),colorB=serVal(T.colorB),
 colorRatio=T.colorRatio,rainbow=T.rainbow,
+limits={min=LIMITS.min,max=LIMITS.max},
 }
 end
 getgenv().__trailApply=function(st)
@@ -1594,6 +1577,10 @@ T.colorA=st.colorA and desVal(st.colorA)or Color3.fromRGB(56,189,248)
 T.colorB=st.colorB and desVal(st.colorB)or Color3.fromRGB(232,121,249)
 T.colorRatio=tonumber(st.colorRatio)or 50
 T.rainbow=st.rainbow==true
+if type(st.limits)=="table"then
+if type(st.limits.min)=="number"then LIMITS.min=st.limits.min end
+if type(st.limits.max)=="number"then LIMITS.max=st.limits.max end
+end
 for _,f in ipairs(refs)do pcall(f)end
 refreshStyleBtn()
 end
@@ -1834,3 +1821,25 @@ if not okT then
 warn("彈道",errT)
 u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="彈道載入失敗："..tostring(errT),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[9])
 end
+task.spawn(function()
+if repeatOn and savedState then
+task.wait(0.5)
+applySnapshot(savedState)
+ts("已恢復上次設置")
+end
+end)
+task.spawn(function()
+local lastHash=""
+while g.Parent do
+task.wait(1)
+if repeatOn and hasFS then
+local s=snapshotAll()
+local h=HttpService:JSONEncode(s)
+if h~=lastHash then
+lastHash=h
+savedState=s
+pcall(function()writefile(FILE,HttpService:JSONEncode({state=s,auto=repeatOn}))end)
+end
+end
+end
+end)
