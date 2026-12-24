@@ -45,7 +45,7 @@ Settings.WinStreakSpoof=false
 Settings.WinStreakValue=999
 local function applySpoof()
 if Settings.NameSpoof then
-for _,p in ipairs(Players:GetPlayers()) do
+for _,p in ipairs(Players:GetPlayers())do
 if p==lp then
 pcall(function()p.Name=Settings.YourName p.DisplayName=Settings.YourName end)
 else
@@ -75,11 +75,315 @@ end
 end
 end
 task.spawn(function()
-while task.wait(0.3) do
+while task.wait(0.3)do
 if Settings.NameSpoof or Settings.LevelSpoof or Settings.WinStreakSpoof then
 pcall(applySpoof)
 end
 end
+end)
+task.spawn(function()
+local isRunning=true
+local Players2=cloneref and cloneref(game:GetService("Players"))or game:GetService("Players")
+local ReplicatedStorage2=cloneref and cloneref(game:GetService("ReplicatedStorage"))or game:GetService("ReplicatedStorage")
+local LocalPlayer=Players2.LocalPlayer
+if not LocalPlayer then LocalPlayer=Players2:GetPropertyChangedSignal("LocalPlayer"):Wait()end
+unloadHooks=unloadHooks or {}
+pcall(function()
+local feErrorSignal,feSuspectName,feACScript,feOldNamecall
+pcall(function()
+local bypassed=false
+local kKickNames={"Kick","kick"}
+local kProtectedProperties={Enabled=true,Disabled=false}
+local kSlotMap={[69]=2,[138]=3,[207]=4,[276]=5,[345]=6,[414]=7}
+local kFilledSub={1,2,3,4,5}
+local FE_PATTERNS={"exploit","cheat","detect","ban","flag","validate","integrity","security","anticheat","ac_"}
+feSuspectName=function(name)
+if type(name)~="string"then return false end
+local lower=name:lower()
+for _,pat in ipairs(FE_PATTERNS)do
+if lower:find(pat,1,true)then return true end
+end
+return false
+end
+local Players3=cloneref and cloneref(game:GetService("Players"))or game:GetService("Players")
+local ReplicatedFirst=cloneref and cloneref(game:GetService("ReplicatedFirst"))or game:GetService("ReplicatedFirst")
+local ReplicatedStorage3=cloneref and cloneref(game:GetService("ReplicatedStorage"))or game:GetService("ReplicatedStorage")
+local ScriptContext=cloneref and cloneref(game:GetService("ScriptContext"))or game:GetService("ScriptContext")
+local LocalPlayer3=Players3.LocalPlayer
+feErrorSignal=ScriptContext.Error
+local ac_script=ReplicatedFirst:FindFirstChild("LocalScript3")or ReplicatedFirst:WaitForChild("LocalScript3",8)
+local remotes_folder=ReplicatedStorage3:FindFirstChild("Remotes")or ReplicatedStorage3:WaitForChild("Remotes",8)
+local ac_event=nil
+if remotes_folder then ac_event=remotes_folder:FindFirstChild("RemoteEvent")or remotes_folder:WaitForChild("RemoteEvent",6)end
+feACScript=ac_script
+local last=nil
+local first_seen=false
+local hijack_ready=false
+local client_id
+local expected_interval=0.6
+local min_interval=0.25
+local ema_alpha=0.5
+local samples=0
+local hidden_fn={}
+setstackhidden=setstackhidden or function(fn_or_level,hidden)
+assert(typeof(hidden)=="boolean","hidden must be boolean")
+local ok,fn=pcall(function()
+if typeof(fn_or_level)=="number"then return debug.info(fn_or_level+2,"f")end
+return fn_or_level
+end)
+assert(ok and fn,"invalid argument #1 to 'setstackhidden'")
+hidden_fn[fn]=not hidden
+end
+local TrustedFunctions=setmetatable({},{__mode="k"})
+local function TrustFunction(fn)
+if type(fn)=="function"then TrustedFunctions[fn]=true end
+return fn
+end
+local function IsTrustedFunction(fn)return TrustedFunctions[fn]==true end
+local SafeHook=function(hookfn,...)
+local args={...}
+local func,inst,metamethod,detour
+if hookfn==hookmetamethod then
+inst=args[1]metamethod=args[2]detour=args[3]
+else
+func=args[1]detour=args[2]
+end
+local original_func
+if hookfn==hookfunction and iscclosure and iscclosure(func)then detour=newcclosure(detour)end
+if not iscclosure(detour)then detour=newcclosure(detour)end
+setstackhidden(detour,true)
+local ok,_=pcall(function()
+TrustFunction(detour)
+if hookfn==hookmetamethod then original_func=hookfn(inst,metamethod,detour)
+else original_func=hookfn(func,detour)end
+end)
+return original_func
+end
+local SafeCall=function(func,...)
+if checkcaller()or type(getthreadidentity)~="function"or type(setthreadidentity)~="function"then
+return func(...)
+end
+local old=getthreadidentity()
+if old~=2 then setthreadidentity(2)end
+local result={func(...)}
+if old~=2 then setthreadidentity(old)end
+return table.unpack(result)
+end
+local oldindex
+if ac_script then
+oldindex=SafeHook(hookmetamethod,ac_script,"__index",function(t,k)
+local is_caller=not bypassed and checkcaller()
+if t==ac_script and not is_caller and kProtectedProperties[k]~=nil then
+return kProtectedProperties[k]
+end
+if checkcaller()then return oldindex(t,k)end
+return SafeCall(oldindex,t,k)
+end)
+end
+local oldnewindex
+if ac_script then
+oldnewindex=SafeHook(hookmetamethod,ac_script,"__newindex",function(t,k,v)
+local is_caller=not bypassed and checkcaller()
+if t==ac_script and not is_caller and kProtectedProperties[k]~=nil then
+kProtectedProperties[k]=v
+if k=="Enabled"then kProtectedProperties["Disabled"]=not v end
+if k=="Disabled"then kProtectedProperties["Enabled"]=not v end
+return
+end
+if checkcaller()then return oldnewindex(t,k,v)end
+return SafeCall(oldnewindex,t,k,v)
+end)
+end
+client_id=""
+last=tick()
+local oldfireserver
+if ac_event then
+oldfireserver=SafeHook(hookfunction,ac_event.FireServer,function(self,...)
+local now=tick()
+local args={...}
+if not first_seen then
+first_seen=true
+local first_arg=args[1]
+if type(first_arg)=="table"and #first_arg>=1 and(type(first_arg[1])=="string"or type(first_arg[1])=="number")then
+client_id=tostring(first_arg[1])
+else
+client_id=client_id or ""
+end
+last=tick()samples=1 hijack_ready=true
+return SafeCall(oldfireserver,self,...)
+end
+local interval=now-(last or now)
+if interval>0 then
+if samples==0 then expected_interval=interval
+else expected_interval=ema_alpha*interval+(1-ema_alpha)*expected_interval end
+samples=samples+1
+if expected_interval<min_interval then expected_interval=min_interval end
+end
+local res=SafeCall(oldfireserver,self,...)
+last=tick()
+return res
+end)
+end
+local BuildSubTable=function()
+local num_empty=math.random(1,5)
+local empty_map={}
+local empty_slots={7}
+empty_map[7]=true
+while #empty_slots<num_empty do
+local slot=math.random(1,6)
+if not empty_map[slot]then empty_map[slot]=true table.insert(empty_slots,slot)end
+end
+table.sort(empty_slots)
+local result={}
+for i=1,7 do
+if empty_map[i]then result[i]={}else result[i]=kFilledSub end
+end
+return result,empty_slots
+end
+local ApplyTransforms=function(t,mask,empty_slots)
+local payload=t[1]
+local outer_index=#payload
+local inner_index=empty_slots[math.random(1,#empty_slots)]
+local derived
+local outer_val=payload[outer_index]
+if type(outer_val)=="table"and type(inner_index)=="number"then
+derived=outer_val[inner_index]
+else
+for i=outer_index,1,-1 do
+if type(payload[i])~="table"then continue end
+local candidate=payload[i]
+if type(inner_index)=="number"and candidate[inner_index]~=nil then
+derived=candidate[inner_index]break
+else
+derived=candidate break
+end
+end
+if derived==nil then derived={}end
+end
+local written={}
+local kSlotMapRef=kSlotMap
+for _,value in ipairs(mask)do
+local slot=kSlotMapRef[value]
+if slot and not written[slot]then t[slot]=derived written[slot]=true end
+end
+return t
+end
+local BuildPayload=function(challenge,mask)
+local sub_table,empty_slots=BuildSubTable()
+local total_idx=math.random(1,8)
+local payload={client_id,buffer and buffer.tostring and buffer.tostring(challenge)or ""}
+local extra_strings=math.random(0,2)
+for _=1,extra_strings do payload[#payload+1]=""end
+while #payload<(total_idx-1)do payload[#payload+1]=math.random(5,100000)end
+payload[#payload+1]=sub_table
+local t={payload,{},nil,nil,nil,nil,nil}
+return ApplyTransforms(t,mask,empty_slots)
+end
+if ac_event and ac_script then
+task.spawn(function()
+local arm_deadline=tick()+10
+while not hijack_ready and tick()<arm_deadline do task.wait()end
+if not hijack_ready then return end
+ac_script.Enabled=false
+ac_event.OnClientEvent:Connect(function(...)
+last=tick()
+local t={...}
+local challenge=t[1]
+local index=t[2]
+local mask=t[3]
+if typeof(challenge)~="buffer"or type(index)~="number"or type(mask)~="table"then return end
+local payload=BuildPayload(challenge,mask)
+task.defer(function()
+local since_last=tick()-(last or 0)
+local desired_wait=expected_interval-since_last
+if desired_wait>0 then task.wait(desired_wait)end
+pcall(function()ac_event:FireServer(table.unpack(payload,1,5))end)
+last=tick()
+end)
+end)
+bypassed=true
+getgenv().FallenBypass={bypassed=true}
+end)
+end
+for _,name in ipairs(kKickNames)do
+local func=LocalPlayer3[name]
+if type(func)=="function"then
+local oldfunc
+oldfunc=SafeHook(hookfunction,func,function(self,...)
+if self==LocalPlayer3 and not checkcaller()then return nil end
+return oldfunc(self,...)
+end)
+end
+end
+for _,conn in ipairs(getconnections(ScriptContext.Error))do
+if conn.Function and not IsTrustedFunction(conn.Function)then
+SafeHook(hookfunction,conn.Function,function(...)return nil end)
+end
+end
+end)
+if hookmetamethod and newcclosure and checkcaller then
+feOldNamecall=hookmetamethod(game,"__namecall",newcclosure(function(self,...)
+local method=getnamecallmethod()
+if not isRunning or checkcaller()or not method then
+if setnamecallmethod then setnamecallmethod(method)end
+return feOldNamecall(self,...)
+end
+local m=method:lower()
+if m=="connect"and self==feErrorSignal then return nil end
+if m=="kick"and self==LocalPlayer then return end
+if m~="fireserver"and m~="invokeserver"then
+if setnamecallmethod then setnamecallmethod(method)end
+return feOldNamecall(self,...)
+end
+if feSuspectName and typeof(self)=="Instance"and feSuspectName(self.Name)then return end
+if m=="invokeserver"and typeof(self)=="Instance"and self.ClassName=="RemoteFunction"then
+return self.InvokeServer(self,...)
+end
+if setnamecallmethod then setnamecallmethod(method)end
+return feOldNamecall(self,...)
+end))
+end
+table.insert(unloadHooks,function()
+pcall(function()
+if feACScript then feACScript.Enabled=true end
+if getgenv and getgenv().FallenBypass then getgenv().FallenBypass=nil end
+if feOldNamecall and hookmetamethod then hookmetamethod(game,"__namecall",feOldNamecall)end
+end)
+end)
+end)
+pcall(function()
+local lp2=Players2.LocalPlayer
+local ctrl=lp2.PlayerScripts:FindFirstChild("Controllers")
+if ctrl then
+local tc=ctrl:FindFirstChild("TimerController")
+if tc then
+local tcm=require(tc)
+if tcm and type(tcm.SetTimeRemaining)=="function"then
+local origSet=tcm.SetTimeRemaining
+tcm.SetTimeRemaining=function(self,name,duration,...)
+if typeof(duration)~="number"then
+if typeof(name)=="number"then duration=name name="Timer"else return end
+end
+return origSet(self,name,duration,...)
+end
+end
+end
+local fc=ctrl:FindFirstChild("FFlagController")
+if fc then
+local fcm=require(fc)
+if fcm and type(fcm._Fetch)=="function"then
+fcm._Fetch=function(self,...)
+local res
+pcall(function()res=ReplicatedStorage2.Remotes.Misc.RequestFFlags:InvokeServer()end)
+if typeof(res)=="table"then
+for i,v in pairs(res)do pcall(function()self:SetFFlag(i,v)end)end
+end
+end
+end
+end
+end
+end)
+end)
 end)
 local function n(c,p,r)local o=Instance.new(c)for k,v in pairs(p)do o[k]=v end o.Parent=r return o end
 local function u(c,p,r)p.ZIndex=p.ZIndex or Z return n(c,p,r)end
@@ -346,9 +650,10 @@ local savedState=nil
 local function snapshotAll()
 local d={}
 for k,v in pairs(Settings)do d[k]=v end
-if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
-if getgenv().__trailSer then d._trail=getgenv().__trailSer() end
-if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
+if getgenv().__crossSer then d._cross=getgenv().__crossSer()end
+if getgenv().__trailSer then d._trail=getgenv().__trailSer()end
+if getgenv().__danceGet then d._dance=getgenv().__danceGet()end
+if getgenv().__soundSer then d._sound=getgenv().__soundSer()end
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
 end
@@ -360,14 +665,15 @@ end
 local function applySnapshot(d)
 if type(d)~="table"then return end
 for k,v in pairs(d)do
-if k~="_ui"and k~="_cross"and k~="_trail"and k~="_dance"then Settings[k]=v end
+if k~="_ui"and k~="_cross"and k~="_trail"and k~="_dance"and k~="_sound"then Settings[k]=v end
 end
-if Settings.DeviceType then pcall(spoofDevice,Settings.DeviceType) end
+if Settings.DeviceType then pcall(spoofDevice,Settings.DeviceType)end
 pcall(applySpoof)
 for _,fn in pairs(allRefreshers)do pcall(fn)end
-if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cross) end
-if d._trail and getgenv().__trailApply then pcall(getgenv().__trailApply,d._trail) end
-if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._dance) end
+if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cross)end
+if d._trail and getgenv().__trailApply then pcall(getgenv().__trailApply,d._trail)end
+if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._dance)end
+if d._sound and getgenv().__soundApply then pcall(getgenv().__soundApply,d._sound)end
 local q=d._ui
 if type(q)=="table"and type(q.x)=="number"then
 local vs=Workspace.CurrentCamera.ViewportSize
@@ -406,7 +712,7 @@ ts("無檔案權限")
 end
 end,allRefreshers)
 makeButton(p,"重置設置",L,function()
-for k in pairs(Settings) do Settings[k]=nil end
+for k in pairs(Settings)do Settings[k]=nil end
 Settings.DeviceType=detectDevice()
 Settings.NameSpoof=false
 Settings.YourName="himyoubaba"
@@ -415,13 +721,14 @@ Settings.LevelSpoof=false
 Settings.LevelValue=999
 Settings.WinStreakSpoof=false
 Settings.WinStreakValue=999
-if getgenv().__crossReset then pcall(getgenv().__crossReset) end
-if getgenv().__trailReset then pcall(getgenv().__trailReset) end
-if getgenv().__danceReset then pcall(getgenv().__danceReset) end
+if getgenv().__crossReset then pcall(getgenv().__crossReset)end
+if getgenv().__trailReset then pcall(getgenv().__trailReset)end
+if getgenv().__danceReset then pcall(getgenv().__danceReset)end
+if getgenv().__soundReset then pcall(getgenv().__soundReset)end
 savedState=nil
 repeatOn=false
-if hasFS and isfile(FILE) then pcall(function()delfile(FILE)end) end
-for _,fn in pairs(allRefreshers) do pcall(fn) end
+if hasFS and isfile(FILE)then pcall(function()delfile(FILE)end)end
+for _,fn in pairs(allRefreshers)do pcall(fn)end
 ts("已重置所有設置")
 end)
 u("TextLabel",{Size=UDim2.new(1,-6,0,40),BackgroundTransparency=1,Text="開啟重複儲存後\n每次變更都會自動保存",TextColor3=GR,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=L()},p)
@@ -509,13 +816,13 @@ local devRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,Layou
 n("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder},devRow)
 local devBtns={}
 local function refreshDev()
-for i,b in ipairs(devBtns) do
+for i,b in ipairs(devBtns)do
 local sel=Settings.DeviceType==devices[i]
 b.BackgroundColor3=sel and W or ELc
 b.TextColor3=sel and BK or W
 end
 end
-for i,d in ipairs(devices) do
+for i,d in ipairs(devices)do
 local b=bt(deviceLabels[i],ELc,UDim2.new(1/#devices,-3,1,0),nil,devRow,function()
 Settings.DeviceType=d
 spoofDevice(d)
@@ -541,21 +848,24 @@ checkRow(page,"等級偽裝",L,function()return Settings.LevelSpoof end,function
 local levelValBox=makeInput(page,"等級值",L)
 levelValBox.Text=tostring(Settings.LevelValue)
 levelValBox.FocusLost:Connect(function()
-local n=tonumber(levelValBox.Text) or Settings.LevelValue
+local n=tonumber(levelValBox.Text)or Settings.LevelValue
 Settings.LevelValue=math.clamp(math.floor(n),0,9999)
 levelValBox.Text=tostring(Settings.LevelValue)
 end)
-table.insert(allRefreshers,function()levelValBox.Text=tostring(Settings.LevelValue) end)
+table.insert(allRefreshers,function()levelValBox.Text=tostring(Settings.LevelValue)end)
 checkRow(page,"連勝偽裝",L,function()return Settings.WinStreakSpoof end,function(v)Settings.WinStreakSpoof=v end,refs)
 local winValBox=makeInput(page,"連勝值",L)
 winValBox.Text=tostring(Settings.WinStreakValue)
 winValBox.FocusLost:Connect(function()
-local n=tonumber(winValBox.Text) or Settings.WinStreakValue
+local n=tonumber(winValBox.Text)or Settings.WinStreakValue
 Settings.WinStreakValue=math.clamp(math.floor(n),0,9999)
 winValBox.Text=tostring(Settings.WinStreakValue)
 end)
-table.insert(allRefreshers,function()winValBox.Text=tostring(Settings.WinStreakValue) end)
+table.insert(allRefreshers,function()winValBox.Text=tostring(Settings.WinStreakValue)end)
 end
+local okS,errS=pcall(buildSpoof,pgs[7])
+if not okS then warn("偽裝",errS)end
+warn("[PART1_END]")
 local function buildCross(page)
 local Players=game:GetService("Players")
 local RunService=game:GetService("RunService")
@@ -565,7 +875,7 @@ local Workspace=game:GetService("Workspace")
 local HttpService=game:GetService("HttpService")
 local lp=Players.LocalPlayer
 local PlayerGui=lp:WaitForChild("PlayerGui")
-for _,nm in ipairs({"CompetitorCrosshairPanel","CompetitorCrosshairOverlay"}) do
+for _,nm in ipairs({"CompetitorCrosshairPanel","CompetitorCrosshairOverlay"})do
 pcall(function()local o=CoreGui:FindFirstChild(nm)if o then o:Destroy()end end)
 pcall(function()local o=PlayerGui:FindFirstChild(nm)if o then o:Destroy()end end)
 end
@@ -708,7 +1018,7 @@ end
 end
 end
 for _,fn in ipairs(refreshAllFns)do pcall(fn)end
-if rebuildExtraUI then rebuildExtraUI() end
+if rebuildExtraUI then rebuildExtraUI()end
 end
 local function loadPresetFile()
 if not(isfile and readfile)then return end
@@ -815,8 +1125,8 @@ local outlines={}
 local function newRingPart(col)
 local f=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),BackgroundTransparency=1,BorderSizePixel=0},holder)
 local cr=RC(f,999)
-local st=N("UIStroke",{Color=col,Thickness=1.2,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},f)
-return f,cr,st
+local st_=N("UIStroke",{Color=col,Thickness=1.2,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},f)
+return f,cr,st_
 end
 local ringOut,ringOutC,ringOutS=newRingPart(BK)
 local ringIn,ringInC,ringInS=newRingPart(BK)
@@ -843,23 +1153,23 @@ return b
 end
 local trailGhosts={}
 local function newTrailGhost()
-local g={}
-g.root=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(HS,HS),BackgroundTransparency=1},trailRoot)
-g.cSub=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},g.root)
-g.xSub=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},g.root)
-g.sSub=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},g.root)
-g.cBars={up=newGhostBar(g.cSub),down=newGhostBar(g.cSub),left=newGhostBar(g.cSub),right=newGhostBar(g.cSub)}
-g.xBars={up=newGhostBar(g.xSub),down=newGhostBar(g.xSub),left=newGhostBar(g.xSub),right=newGhostBar(g.xSub)}
-g.sBars={ur=newGhostBar(g.sSub),ul=newGhostBar(g.sSub),dr=newGhostBar(g.sSub),dl=newGhostBar(g.sSub)}
-local rg=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),BackgroundTransparency=1,BorderSizePixel=0},g.root)
-g.ringCorner=RC(rg,999)
+local gg={}
+gg.root=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(HS,HS),BackgroundTransparency=1},trailRoot)
+gg.cSub=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},gg.root)
+gg.xSub=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},gg.root)
+gg.sSub=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},gg.root)
+gg.cBars={up=newGhostBar(gg.cSub),down=newGhostBar(gg.cSub),left=newGhostBar(gg.cSub),right=newGhostBar(gg.cSub)}
+gg.xBars={up=newGhostBar(gg.xSub),down=newGhostBar(gg.xSub),left=newGhostBar(gg.xSub),right=newGhostBar(gg.xSub)}
+gg.sBars={ur=newGhostBar(gg.sSub),ul=newGhostBar(gg.sSub),dr=newGhostBar(gg.sSub),dl=newGhostBar(gg.sSub)}
+local rg=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),BackgroundTransparency=1,BorderSizePixel=0},gg.root)
+gg.ringCorner=RC(rg,999)
 local rst=N("UIStroke",{Color=W,Thickness=1.5,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},rg)
-g.ring=rg
-g.ringStroke=rst
-g.root.Visible=false
-return g
+gg.ring=rg
+gg.ringStroke=rst
+gg.root.Visible=false
+return gg
 end
-for i=1,20 do trailGhosts[i]=newTrailGhost() end
+for i=1,20 do trailGhosts[i]=newTrailGhost()end
 local extraFrames={}
 local hiddenVanilla={}
 local vanillaHidden=false
@@ -927,7 +1237,7 @@ end
 local function renderExtraComponents(trans,rbOn,rbColor)
 for i=#extraFrames,1,-1 do
 local ef=extraFrames[i]
-if ef and ef.parent then ef.parent:Destroy() end
+if ef and ef.parent then ef.parent:Destroy()end
 extraFrames[i]=nil
 end
 for idx,comp in ipairs(S.extraComponents)do
@@ -939,14 +1249,14 @@ local gap=math.abs(comp.gap or 0)
 local rot=comp.rot or 0
 local col=comp.color or W
 if rbOn then col=rbColor end
-if kind=="circle" then
+if kind=="circle"then
 if sz>0.05 and th>0.05 then
 local f=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(C,C),Size=UDim2.fromOffset(sz,sz),BackgroundTransparency=1,BorderSizePixel=0},cont)
 RC(f,comp.square and 0 or 999)
 N("UIStroke",{Color=col,Thickness=th,Transparency=trans,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},f)
 cont.Rotation=rot
 end
-elseif kind=="cross" then
+elseif kind=="cross"then
 local bars={}
 for j=1,4 do
 local b=N("Frame",{AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=col,BorderSizePixel=0},cont)
@@ -956,7 +1266,7 @@ bars[j]=b
 end
 layoutBars({up=bars[1],down=bars[2],left=bars[3],right=bars[4]},comp.size,comp.thick,comp.gap,col,trans,{up=true,down=true,left=true,right=true},C)
 cont.Rotation=rot
-elseif kind=="slash" then
+elseif kind=="slash"then
 local len=sz
 local step=1/math.sqrt(2)
 for j,d in ipairs(slashDefs)do
@@ -969,7 +1279,7 @@ b.Position=UDim2.fromOffset(C+d[1]*cd,C+d[2]*cd)
 b.Rotation=d[3]
 end
 cont.Rotation=rot
-elseif kind=="dot" then
+elseif kind=="dot"then
 if sz>0.05 then
 local d=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(C,C),Size=UDim2.fromOffset(sz,sz),BackgroundColor3=col,BorderSizePixel=0},cont)
 RC(d,999)
@@ -1049,31 +1359,31 @@ local rsz=math.abs(S.ringSize*sc)
 local rth=math.abs(S.ringThick*sc)
 local ringVisT=S.ring and rsz>0.05 and rth>0.05
 for i=1,20 do
-local g=trailGhosts[i]
+local gg=trailGhosts[i]
 if i<=cnt then
-g.root.Visible=true
-g.root.Rotation=spinAngle-i*delay
+gg.root.Visible=true
+gg.root.Rotation=spinAngle-i*delay
 local alpha=baseOp*(1-(i-1)/math.max(cnt,1))
-local bt=math.clamp(1-alpha,0,1)
-g.cSub.Rotation=S.cRot
-g.xSub.Rotation=45+S.xRot
-g.sSub.Rotation=S.sRot
-layoutBars(g.cBars,S.cLen*sc,S.cThick*sc,S.cGap*sc,col,bt,{up=S.up,down=S.down,left=S.left,right=S.right},C)
-layoutBars(g.xBars,S.xLen*sc,S.xThick*sc,S.xGap*sc,colX,bt,{up=S.ur,right=S.dr,down=S.dl,left=S.ul},C)
-layoutSlash(g.sBars,S.sLen*sc,S.sThick*sc,S.sGap*sc,colS,bt,C,{ur=S.sur,ul=S.sul,dr=S.sdr,dl=S.sdl})
+local bt_=math.clamp(1-alpha,0,1)
+gg.cSub.Rotation=S.cRot
+gg.xSub.Rotation=45+S.xRot
+gg.sSub.Rotation=S.sRot
+layoutBars(gg.cBars,S.cLen*sc,S.cThick*sc,S.cGap*sc,col,bt_,{up=S.up,down=S.down,left=S.left,right=S.right},C)
+layoutBars(gg.xBars,S.xLen*sc,S.xThick*sc,S.xGap*sc,colX,bt_,{up=S.ur,right=S.dr,down=S.dl,left=S.ul},C)
+layoutSlash(gg.sBars,S.sLen*sc,S.sThick*sc,S.sGap*sc,colS,bt_,C,{ur=S.sur,ul=S.sul,dr=S.sdr,dl=S.sdl})
 if ringVisT then
-g.ring.Visible=true
-g.ring.Size=UDim2.fromOffset(rsz,rsz)
-g.ring.Rotation=S.ringRot
-g.ringCorner.CornerRadius=S.ringSquare and UDim.new(0,0)or UDim.new(1,0)
-g.ringStroke.Thickness=rth
-g.ringStroke.Color=rbOn and rb or rcol
-g.ringStroke.Transparency=bt
+gg.ring.Visible=true
+gg.ring.Size=UDim2.fromOffset(rsz,rsz)
+gg.ring.Rotation=S.ringRot
+gg.ringCorner.CornerRadius=S.ringSquare and UDim.new(0,0)or UDim.new(1,0)
+gg.ringStroke.Thickness=rth
+gg.ringStroke.Color=rbOn and rb or rcol
+gg.ringStroke.Transparency=bt_
 else
-g.ring.Visible=false
+gg.ring.Visible=false
 end
 else
-g.root.Visible=false
+gg.root.Visible=false
 end
 end
 else
@@ -1347,14 +1657,14 @@ return lerpColorSmooth(T.colorA,T.colorB,k)
 end
 local function perp(d)
 local up=Vector3.new(0,1,0)
-if math.abs(d:Dot(up))>0.99 then up=Vector3.new(1,0,0) end
+if math.abs(d:Dot(up))>0.99 then up=Vector3.new(1,0,0)end
 local right=d:Cross(up).Unit
 return d:Cross(right).Unit
 end
 local function fxRoot()
 if T.fx and T.fx.Parent then return T.fx end
 for _,v in ipairs(Workspace:GetChildren())do
-if v.Name=="_TrailPanelFX" then v:Destroy() end
+if v.Name=="_TrailPanelFX"then v:Destroy()end
 end
 local f=Instance.new("Folder")
 f.Name="_TrailPanelFX"
@@ -1364,8 +1674,8 @@ return f
 end
 local function makeFilter()
 local f={}
-if lp.Character then table.insert(f,lp.Character) end
-if T.fx and T.fx.Parent then table.insert(f,T.fx) end
+if lp.Character then table.insert(f,lp.Character)end
+if T.fx and T.fx.Parent then table.insert(f,T.fx)end
 return f
 end
 local function beam(p0,p1,col,th,c)
@@ -1386,13 +1696,13 @@ local folder=Instance.new("Folder")
 folder.Parent=fxRoot()
 local segs=math.clamp(math.floor(dist/1.2),16,72)
 local sz=math.max(0.08,T.thickness*2.2)
-local function segmentColor(tm)
+local function segColor(tm)
 if T.rainbow then
 return Color3.fromHSV((tm*0.9)%1,1,1)
 end
 return mixColor(tm)
 end
-if style=="orb" then
+if style=="orb"then
 local steps=math.clamp(math.floor(dist/1.5),12,50)
 for i=1,steps do
 local t=(i-1)/math.max(steps-1,1)
@@ -1401,7 +1711,7 @@ local p=Instance.new("Part")
 p.Shape=Enum.PartType.Ball
 p.Anchored=true p.CanCollide=false p.CanQuery=false p.CanTouch=false
 p.Material=Enum.Material.Neon
-p.Color=segmentColor(t)
+p.Color=segColor(t)
 p.Transparency=1-T.opacity/100
 p.Size=Vector3.new(sz,sz,sz)
 p.Position=pos
@@ -1418,10 +1728,10 @@ local segLen=(p1-p0).Magnitude
 if segLen>=0.02 then
 local dir=(p1-p0).Unit
 local pp=perp(dir)
-local col=segmentColor(tm)
-if style=="gradient" then
+local col=segColor(tm)
+if style=="gradient"then
 beam(p0,p1,col,T.thickness,folder)
-elseif style=="lightning" then
+elseif style=="lightning"then
 local sub=math.clamp(math.floor(segLen/1.5),1,4)
 local prev=p0
 local amp=math.clamp(segLen*0.15,0.04,0.4)
@@ -1429,22 +1739,22 @@ for k=1,sub do
 local tt=k/sub
 local target=p0:Lerp(p1,tt)
 local cur=target+pp*((math.random()*2-1)*amp)
-beam(prev,cur,segmentColor(t0+(t1-t0)*(k/sub)),T.thickness*1.05,folder)
+beam(prev,cur,segColor(t0+(t1-t0)*(k/sub)),T.thickness*1.05,folder)
 prev=cur
 end
-elseif style=="plasma" then
+elseif style=="plasma"then
 local th=T.thickness*(0.65+math.sin(tm*math.pi)*1.25)
 beam(p0,p1,col,th,folder)
-elseif style=="ribbon" then
+elseif style=="ribbon"then
 local w0=pp*(math.sin(t0*math.pi*6)*0.22)
 local w1=pp*(math.sin(t1*math.pi*6)*0.22)
 beam(p0+w0,p1+w1,col,T.thickness*0.85,folder)
 beam(p0-w0,p1-w1,col,T.thickness*0.85,folder)
-elseif style=="dual" then
+elseif style=="dual"then
 local off=pp*0.25
 beam(p0+off,p1+off,col,T.thickness*0.85,folder)
 beam(p0-off,p1-off,col,T.thickness*0.85,folder)
-elseif style=="spiral" then
+elseif style=="spiral"then
 local ang0=t0*math.pi*6
 local ang1=t1*math.pi*6
 local r0=0.25*math.sin(t0*math.pi)
@@ -1452,7 +1762,7 @@ local r1=0.25*math.sin(t1*math.pi)
 local sp0=p0+pp*math.cos(ang0)*r0+dir:Cross(pp)*math.sin(ang0)*r0
 local sp1=p1+pp*math.cos(ang1)*r1+dir:Cross(pp)*math.sin(ang1)*r1
 beam(sp0,sp1,col,T.thickness*0.8,folder)
-elseif style=="rainbow" then
+elseif style=="rainbow"then
 local h1=T.colorA:ToHSV()
 local h2=T.colorB:ToHSV()
 local hh=lerpHue(h1,h2,tm)
@@ -1471,11 +1781,11 @@ while tick()-start<life and folder.Parent do
 local k=(tick()-start)/life
 local a=base+k*(1-base)
 for _,p in ipairs(folder:GetChildren())do
-if p:IsA("BasePart") then p.Transparency=a end
+if p:IsA("BasePart")then p.Transparency=a end
 end
 RunService.Heartbeat:Wait()
 end
-if folder.Parent then folder:Destroy() end
+if folder.Parent then folder:Destroy()end
 end)
 end
 local function findMuzzle(ch,cam)
@@ -1483,9 +1793,9 @@ local muzzle=nil
 local function scan(container)
 if not container or muzzle then return end
 for _,d in ipairs(container:GetDescendants())do
-if d:IsA("Attachment") or d:IsA("BasePart") then
+if d:IsA("Attachment")or d:IsA("BasePart")then
 local n=d.Name:lower()
-if n:find("muzzle") or n:find("barrel") or n:find("firepoint") or n:find("guntip") or n:find("槍口") then
+if n:find("muzzle")or n:find("barrel")or n:find("firepoint")or n:find("guntip")or n:find("槍口")then
 muzzle=d.Position
 return
 end
@@ -1495,7 +1805,7 @@ end
 scan(ch)
 if not muzzle and cam then
 for _,c in ipairs(cam:GetChildren())do
-if c:IsA("Model") then scan(c) end
+if c:IsA("Model")then scan(c)end
 end
 end
 if not muzzle then
@@ -1531,9 +1841,9 @@ pcall(function()
 if hookmetamethod and checkcaller and getnamecallmethod then
 local old
 old=hookmetamethod(game,"__namecall",function(self,...)
-if not checkcaller() and getnamecallmethod()=="FireServer" and typeof(self)=="Instance" then
+if not checkcaller() and getnamecallmethod()=="FireServer" and typeof(self)=="Instance"then
 local n=self.Name:lower()
-if n:find("useitem") or n:find("attack") or n:find("shoot") or n:find("fire") then
+if n:find("useitem")or n:find("attack")or n:find("shoot")or n:find("fire")then
 task.defer(doShot)
 end
 end
@@ -1552,11 +1862,11 @@ if item~=T.lastItem then
 T.lastItem=item
 T.lastAmmo=nil
 end
-local okAmmo,ammo=pcall(function()return item:Get("Ammo") end)
+local okAmmo,ammo=pcall(function()return item:Get("Ammo")end)
 if not okAmmo then
 okAmmo,ammo=pcall(function()return item.Data and item.Data.Ammo end)
 end
-if okAmmo and type(ammo)=="number" then
+if okAmmo and type(ammo)=="number"then
 if T.lastAmmo and ammo<T.lastAmmo then
 doShot()
 end
@@ -1565,22 +1875,22 @@ end
 end)
 local hookedTools={}
 local function hookTool(tool)
-if hookedTools[tool] then return end
+if hookedTools[tool]then return end
 hookedTools[tool]=true
 tool.Activated:Connect(function()
-if T.enabled then doShot() end
+if T.enabled then doShot()end
 end)
 end
 local function scanChar(ch)
 if not ch then return end
 for _,v in ipairs(ch:GetChildren())do
-if v:IsA("Tool") then hookTool(v) end
+if v:IsA("Tool")then hookTool(v)end
 end
 ch.ChildAdded:Connect(function(v)
-if v:IsA("Tool") then hookTool(v) end
+if v:IsA("Tool")then hookTool(v)end
 end)
 end
-if lp.Character then scanChar(lp.Character) end
+if lp.Character then scanChar(lp.Character)end
 lp.CharacterAdded:Connect(scanChar)
 local L=newLayout()
 local refs={}
@@ -1671,6 +1981,16 @@ table.insert(onClose,function()
 T.enabled=false
 if T.fx then T.fx:Destroy()end
 end)
+end
+local okC,errC=pcall(buildCross,pgs[10])
+if not okC then
+warn("準心",errC)
+u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="準心載入失敗："..tostring(errC),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[10])
+end
+local okT,errT=pcall(buildTrail,pgs[9])
+if not okT then
+warn("彈道",errT)
+u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="彈道載入失敗："..tostring(errT),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[9])
 end
 local function buildDance(page)
 local Players=game:GetService("Players")
@@ -1785,8 +2105,8 @@ if not Dance.playing then return end
 local hum=getHum()
 if not hum then return end
 if hum.Jump then hum.Jump=false end
-local st=hum:GetState()
-if st==Enum.HumanoidStateType.Jumping or st==Enum.HumanoidStateType.Freefall or st==Enum.HumanoidStateType.Landed or st==Enum.HumanoidStateType.FallingDown or st==Enum.HumanoidStateType.Climbing or st==Enum.HumanoidStateType.Swimming or st==Enum.HumanoidStateType.Sitting or st==Enum.HumanoidStateType.PlatformStanding then
+local st_=hum:GetState()
+if st_==Enum.HumanoidStateType.Jumping or st_==Enum.HumanoidStateType.Freefall or st_==Enum.HumanoidStateType.Landed or st_==Enum.HumanoidStateType.FallingDown or st_==Enum.HumanoidStateType.Climbing or st_==Enum.HumanoidStateType.Swimming or st_==Enum.HumanoidStateType.Sitting or st_==Enum.HumanoidStateType.PlatformStanding then
 pcall(function()hum:ChangeState(Enum.HumanoidStateType.Running)end)
 end
 end)
@@ -1877,10 +2197,19 @@ idBox.Text=""
 ts("已創建動作")
 end)
 getgenv().__danceGet=function()
-return{playing=Dance.playing,speed=Dance.speed,selected=Dance.selected}
+return{playing=Dance.playing,speed=Dance.speed,selected=Dance.selected,list=dances}
 end
 getgenv().__danceApply=function(st)
 if type(st)~="table"then return end
+if type(st.list)=="table"then
+local nl={}
+for _,d in ipairs(st.list)do
+if type(d)=="table"and type(d.name)=="string"and type(d.id)=="string"then
+table.insert(nl,{name=d.name,id=d.id})
+end
+end
+if #nl>0 then dances=nl end
+end
 if type(st.selected)=="number"and dances[st.selected]then Dance.selected=st.selected end
 if type(st.speed)=="number"then
 Dance.speed=st.speed
@@ -1903,19 +2232,243 @@ refreshAll()
 end
 table.insert(onClose,function()stop()end)
 end
-local okS,errS=pcall(buildSpoof,pgs[6])
-if not okS then warn("偽裝",errS)end
+local function buildSound(page)
+local SOUND_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E9%9F%B3%E6%95%88"
+local Snd={
+HitNotifs=false,
+NotifDuration=3,
+HitSounds=false,
+SelectedHitSound="锈病爆头",
+HitSoundVolume=50,
+KillSounds=false,
+SelectedKillSound="锈病爆头",
+KillSoundVolume=50,
+SoundName="",
+SoundID="",
+MuteAllSound=false,
+}
+local Sounds={
+["锈病爆头"]="rbxassetid://5043539486",
+["CS爆头"]="rbxassetid://5764885315",
+["我的世界"]="rbxassetid://5869422451",
+["堡垒之夜"]="rbxassetid://130791043",
+["放屁"]="rbxassetid://130833677",
+["那搭那he"]="rbxassetid://135097031120155",
+["雜魚（慎用）"]="rbxassetid://85561334306132",
+}
+local CustomSounds={}
+local HiddenSounds={}
+local featureLoaded=false
+local function loadFeature()
+if featureLoaded then return true end
+local ok,err=pcall(function()
+loadstring(game:HttpGet(SOUND_URL))()
+end)
+if not ok then
+warn("[Sound] 功能加載失敗: "..tostring(err))
+return false
+end
+featureLoaded=true
+if getgenv().SoundPanelSettings then
+for k,v in pairs(getgenv().SoundPanelSettings)do
+if Snd[k]~=nil then Snd[k]=v end
+end
+end
+if getgenv().SoundCustomSounds then CustomSounds=getgenv().SoundCustomSounds end
+if getgenv().SoundHiddenSounds then HiddenSounds=getgenv().SoundHiddenSounds end
+return true
+end
+local function syncToFeature(key)
+if not featureLoaded then
+if getgenv().SoundPanelSettings then
+if getgenv().SoundPanelSettings[key]==nil then
+getgenv().SoundPanelSettings[key]=Snd[key]
+end
+end
+return
+end
+local fs=getgenv().SoundPanelSettings
+if fs then fs[key]=Snd[key]end
+if key=="MuteAllSound"and getgenv().SoundToggleMuteAll then
+getgenv().SoundToggleMuteAll(Snd[key])
+end
+end
+local L=newLayout()
+local refs={}
+local function refreshAll()for _,f in ipairs(refs)do pcall(f)end end
+local function sndCheck(text,key)
+local row=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
+local box=u("TextButton",{Size=UDim2.fromOffset(16,16),Position=UDim2.new(0,3,.5,-8),Text="",TextColor3=BK,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},row)
+rc(box,4)
+st(box,GR,1,.5)
+u("TextLabel",{Size=UDim2.new(1,-26,1,0),Position=UDim2.fromOffset(24,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
+local function upd()box.BackgroundColor3=Snd[key]and W or ELc box.Text=Snd[key]and"✓"or""end
+upd()
+table.insert(refs,upd)
+box.Activated:Connect(function()
+if not Snd[key]then
+if not loadFeature()then return end
+Snd[key]=true
+else
+Snd[key]=false
+end
+syncToFeature(key)
+upd()
+end)
+end
+local function sndSlider(text,key,mn,mx,step,suf)
+slider(page,text,L,function()return mn,mx end,step or 1,function()return Snd[key]end,function(v)
+Snd[key]=v
+syncToFeature(key)
+end,refs)
+end
+local function sndInput(text,key,onlyNum)
+local box=makeInput(page,text,L)
+box.Text=tostring(Snd[key]or"")
+box.FocusLost:Connect(function()
+if onlyNum then
+Snd[key]=tonumber(box.Text)or Snd[key]
+box.Text=tostring(Snd[key])
+else
+Snd[key]=box.Text
+end
+syncToFeature(key)
+end)
+table.insert(refs,function()
+if box:IsFocused()then return end
+box.Text=tostring(Snd[key]or"")
+end)
+end
+local function sndDropdown(text,key)
+local btn=makeButton(page,text.."："..tostring(Snd[key]),L,function()
+if g:FindFirstChild("SndDrop_"..key)then g["SndDrop_"..key]:Destroy()return end
+local list={}
+for k in pairs(Sounds)do
+if not HiddenSounds[k]then table.insert(list,k)end
+end
+for k in pairs(CustomSounds)do
+if not HiddenSounds[k]then table.insert(list,k)end
+end
+table.sort(list)
+if #list==0 then ts("沒有可用音效")return end
+local pos=btn.AbsolutePosition
+local lf=u("ScrollingFrame",{Name="SndDrop_"..key,Size=UDim2.fromOffset(180,math.min(#list,5)*24+8),Position=UDim2.fromOffset(pos.X,pos.Y+btn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},g)
+rc(lf,8)
+n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf)
+for i,name in ipairs(list)do
+local row=u("Frame",{Size=UDim2.new(1,-8,0,22),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
+local sel=u("TextButton",{Size=UDim2.new(1,-24,1,0),BackgroundColor3=(Snd[key]==name)and W or ELc,Text=name,TextColor3=(Snd[key]==name)and BK or W,TextSize=11,Font=Enum.Font.Gotham,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
+rc(sel,4)
+sel.MouseButton1Click:Connect(function()
+Snd[key]=name
+syncToFeature(key)
+btn.Text=text.."："..tostring(Snd[key])
+lf:Destroy()
+end)
+local del=u("TextButton",{Size=UDim2.fromOffset(20,20),Position=UDim2.new(1,-22,.5,-10),BackgroundColor3=ELc,Text="×",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
+rc(del,4)
+del.MouseButton1Click:Connect(function()
+HiddenSounds[name]=true
+if Snd.SelectedHitSound==name then Snd.SelectedHitSound="锈病爆头"end
+if Snd.SelectedKillSound==name then Snd.SelectedKillSound="锈病爆头"end
+syncToFeature("SelectedHitSound")
+syncToFeature("SelectedKillSound")
+if key=="SelectedHitSound"then btn.Text=text.."："..tostring(Snd[key])end
+lf:Destroy()
+end)
+end
+end)
+table.insert(refs,function()
+btn.Text=text.."："..tostring(Snd[key])
+end)
+end
+label(page,"── 音效設定 ──",L)
+sndCheck("啟用命中/擊殺提示","HitNotifs")
+sndSlider("提示顯示時間","NotifDuration",1,20,1,"s")
+sndCheck("啟用命中音效","HitSounds")
+sndDropdown("命中音效選擇","SelectedHitSound")
+sndSlider("命中音效音量","HitSoundVolume",0,200,1,"%")
+sndCheck("啟用擊殺音效","KillSounds")
+sndDropdown("擊殺音效選擇","SelectedKillSound")
+sndSlider("擊殺音效音量","KillSoundVolume",0,200,1,"%")
+sndInput("音效名稱","SoundName",false)
+sndInput("音效ID","SoundID",true)
+makeButton(page,"創建音效",L,function()
+if not loadFeature()then return end
+local name=Snd.SoundName
+local id=tonumber(Snd.SoundID)
+if not name or name==""then ts("請輸入音效名稱")return end
+if not id then ts("音效ID只能是數字")return end
+CustomSounds[name]="rbxassetid://"..tostring(id)
+HiddenSounds[name]=nil
+if getgenv().SoundCustomSounds then getgenv().SoundCustomSounds[name]=CustomSounds[name]end
+if getgenv().SoundEnsurePool then getgenv().SoundEnsurePool("rbxassetid://"..tostring(id))end
+ts("已創建音效："..name)
+end)
+sndCheck("一鍵靜音遊戲聲音","MuteAllSound")
+getgenv().__soundSer=function()
+local cs={}
+for k,v in pairs(CustomSounds)do cs[k]=v end
+local hs={}
+for k,v in pairs(HiddenSounds)do hs[k]=v end
+local out={}
+for k,v in pairs(Snd)do out[k]=v end
+out._custom=cs
+out._hidden=hs
+return out
+end
+getgenv().__soundApply=function(st)
+if type(st)~="table"then return end
+for k,v in pairs(st)do
+if k~="_custom"and k~="_hidden"then
+if Snd[k]~=nil then Snd[k]=v end
+end
+end
+if type(st._custom)=="table"then
+CustomSounds={}
+for k,v in pairs(st._custom)do CustomSounds[k]=v end
+if getgenv().SoundCustomSounds then
+for k,v in pairs(CustomSounds)do getgenv().SoundCustomSounds[k]=v end
+end
+end
+if type(st._hidden)=="table"then
+HiddenSounds={}
+for k,v in pairs(st._hidden)do HiddenSounds[k]=v end
+end
+for k,v in pairs(Snd)do syncToFeature(k)end
+refreshAll()
+end
+getgenv().__soundReset=function()
+for k,v in pairs({
+HitNotifs=false,
+NotifDuration=3,
+HitSounds=false,
+SelectedHitSound="锈病爆头",
+HitSoundVolume=50,
+KillSounds=false,
+SelectedKillSound="锈病爆头",
+KillSoundVolume=50,
+SoundName="",
+SoundID="",
+MuteAllSound=false,
+})do Snd[k]=v end
+CustomSounds={}
+HiddenSounds={}
+if featureLoaded then
+for k,v in pairs(Snd)do syncToFeature(k)end
+end
+refreshAll()
+end
+table.insert(onClose,function()
+featureLoaded=false
+end)
+end
 local okD,errD=pcall(buildDance,pgs[8])
 if not okD then warn("動作播放器",errD)end
-local okC,errC=pcall(buildCross,pgs[10])
-if not okC then
-warn("準心",errC)
-u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="準心載入失敗："..tostring(errC),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[10])
-end
-local okT,errT=pcall(buildTrail,pgs[9])
-if not okT then
-warn("彈道",errT)
-u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="彈道載入失敗："..tostring(errT),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[9])
+local okSnd,errSnd=pcall(buildSound,pgs[6])
+if not okSnd then
+warn("音效",errSnd)
+u("TextLabel",{Size=UDim2.new(1,-6,0,80),BackgroundTransparency=1,Text="音效載入失敗："..tostring(errSnd),TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=-1},pgs[6])
 end
 task.spawn(function()
 if repeatOn and savedState then
@@ -1939,3 +2492,4 @@ end
 end
 end
 end)
+warn("[PART2_END]")
