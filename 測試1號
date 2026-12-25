@@ -641,7 +641,8 @@ box.Text=tostring(Snd[key]or"")
 end)
 end
 local function sndDropdown(text,key)
-local btn=makeButton(page,text.."："..tostring(Snd[key]),L,function()
+local btn
+btn=makeButton(page,text.."："..tostring(Snd[key]),L,function()
 if g:FindFirstChild("SndDrop_"..key)then g["SndDrop_"..key]:Destroy()return end
 local list={}
 for k in pairs(Sounds)do
@@ -654,6 +655,9 @@ table.sort(list)
 if #list==0 then ts("沒有可用音效")return end
 local pos=btn.AbsolutePosition
 local lf=u("ScrollingFrame",{Name="SndDrop_"..key,Size=UDim2.fromOffset(180,math.min(#list,5)*24+8),Position=UDim2.fromOffset(pos.X,pos.Y+btn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},g)
+local vh=Workspace.CurrentCamera.ViewportSize.Y
+local lh=math.min(#list,5)*24+8
+if pos.Y+btn.AbsoluteSize.Y+2+lh>vh then lf.Position=UDim2.fromOffset(pos.X,math.max(0,pos.Y-lh-2))end
 rc(lf,8)
 n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf)
 for i,name in ipairs(list)do
@@ -1703,21 +1707,25 @@ return head.Position+cam.CFrame.LookVector*2
 end
 return cam.CFrame:PointToWorldSpace(Vector3.new(T.offX,T.offY,-2.5))
 end
-local function aimPoint(cam)
+local function aimPoint(cam,cf)
 local vp=cam.ViewportSize
 local ray=cam:ViewportPointToRay(vp.X/2,vp.Y/2)
-local dir=ray.Direction*500
+local origin,aim=ray.Origin,ray.Direction
+if cf then origin,aim=cf.Position,cf.LookVector end
+local dir=aim*500
 local ignore={cam}
 if lp.Character then table.insert(ignore,lp.Character)end
 if T.fx then table.insert(ignore,T.fx)end
+local vms=Workspace:FindFirstChild("ViewModels")
+if vms then table.insert(ignore,vms)end
 for _=1,8 do
 T.rp.FilterDescendantsInstances=ignore
-local res=Workspace:Raycast(ray.Origin,dir,T.rp)
+local res=Workspace:Raycast(origin,dir,T.rp)
 if not res then break end
-if res.Instance.Transparency<0.95 then return res.Position end
+if res.Instance.Transparency<0.95 and(res.Position-origin).Magnitude>6 then return res.Position end
 table.insert(ignore,res.Instance)
 end
-return ray.Origin+dir
+return origin+dir
 end
 local function doShot()
 if not T.enabled then return end
@@ -1727,7 +1735,9 @@ local ch=lp.Character
 local cam=Workspace.CurrentCamera
 if not ch or not cam then return end
 local muzzle=findMuzzle(ch,cam)
-local hitPos=aimPoint(cam)
+local cf=T.shotCF and now-T.shotAt<0.5 and T.shotCF or nil
+T.shotCF=nil
+local hitPos=aimPoint(cam,cf)
 local look=cam.CFrame.LookVector
 if(hitPos-muzzle):Dot(look)<1 then return end
 T.lastShot=now
@@ -1735,7 +1745,9 @@ drawTrail(muzzle,hitPos)
 end
 local ammoWorks=false
 local function otherShot()
-if not ammoWorks then doShot()end
+if not ammoWorks then doShot()return end
+local cam=Workspace.CurrentCamera
+if cam and(not T.shotCF or tick()-(T.shotAt or 0)>0.5)then T.shotCF=cam.CFrame T.shotAt=tick()end
 end
 local bus=getgenv().__trailBus or{}
 getgenv().__trailBus=bus
