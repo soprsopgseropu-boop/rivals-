@@ -1771,74 +1771,63 @@ local function doShot()
     if (hitPos - muzzle).Magnitude < 0.3 then return end
     drawTrail(muzzle, hitPos)
 end
-local ammoWorks=false
-local function otherShot()
-if not ammoWorks then doShot()end
-end
-local bus=getgenv().__trailBus or{}
-getgenv().__trailBus=bus
-bus.fn=otherShot
 pcall(function()
-if not bus.hooked and hookmetamethod and checkcaller and getnamecallmethod then
-local old
-old=hookmetamethod(game,"__namecall",function(self,...)
-if bus.fn and not checkcaller()and getnamecallmethod()=="FireServer"and typeof(self)=="Instance"then
-local nm=self.Name:lower()
-if nm:find("useitem")or nm:find("attack")or nm:find("shoot")or nm:find("fire")then
-task.defer(bus.fn)
-end
-end
-return old(self,...)
+    if hookmetamethod and checkcaller and getnamecallmethod then
+        local old
+        old = hookmetamethod(game, "__namecall", function(self, ...)
+            if not checkcaller() and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" then
+                local n = self.Name:lower()
+                if n:find("useitem") or n:find("attack") or n:find("shoot") or n:find("fire") then
+                    task.defer(doShot)
+                end
+            end
+            return old(self, ...)
+        end)
+    end
 end)
-bus.hooked=true
-end
+RunService.Heartbeat:Connect(function()
+    if not T.enabled then return end
+    if not FC then return end
+    local okLF, lf = pcall(function() return FC.LocalFighter end)
+    if not okLF or not lf then return end
+    local okItem, item = pcall(function() return lf.EquippedItem end)
+    if not okItem or not item then return end
+
+    if item ~= T.lastItem then
+        T.lastItem = item
+        T.lastAmmo = nil
+    end
+
+    local okAmmo, ammo = pcall(function() return item:Get("Ammo") end)
+    if not okAmmo then
+        okAmmo, ammo = pcall(function() return item.Data and item.Data.Ammo end)
+    end
+    if okAmmo and type(ammo) == "number" then
+        if T.lastAmmo and ammo < T.lastAmmo then
+            doShot()
+        end
+        T.lastAmmo = ammo
+    end
 end)
-if getgenv().__trailCleanup then pcall(getgenv().__trailCleanup)end
-if getgenv().BulletTrailDestroy then pcall(getgenv().BulletTrailDestroy)end
-local conns={}
-table.insert(conns,RunService.Heartbeat:Connect(function()
-local stale=Workspace:FindFirstChild("_TrailPanelFX")
-if stale then stale:Destroy()end
-if not FC then return end
-local ok,item,ammo=pcall(function()
-local it=FC.LocalFighter.EquippedItem
-if not it then return nil,nil end
-local okA,a=pcall(function()return it:Get("Ammo")end)
-if not okA or type(a)~="number"then a=it.Data and it.Data.Ammo end
-return it,a
-end)
-if not ok or not item then T.lastItem=nil return end
-if item~=T.lastItem then
-T.lastItem=item
-T.lastAmmo=nil
-end
-if type(ammo)=="number"then
-ammoWorks=true
-if T.lastAmmo and ammo<T.lastAmmo then doShot()end
-T.lastAmmo=ammo
-end
-end))
-local hookedTools={}
+local hookedTools = {}
 local function hookTool(tool)
-if hookedTools[tool]then return end
-hookedTools[tool]=true
-table.insert(conns,tool.Activated:Connect(otherShot))
+    if hookedTools[tool] then return end
+    hookedTools[tool] = true
+    tool.Activated:Connect(function()
+        if T.enabled then doShot() end
+    end)
 end
 local function scanChar(ch)
-if not ch then return end
-for _,v in ipairs(ch:GetChildren())do
-if v:IsA("Tool")then hookTool(v)end
+    if not ch then return end
+    for _, v in ipairs(ch:GetChildren()) do
+        if v:IsA("Tool") then hookTool(v) end
+    end
+    ch.ChildAdded:Connect(function(v)
+        if v:IsA("Tool") then hookTool(v) end
+    end)
 end
-table.insert(conns,ch.ChildAdded:Connect(function(v)
-if v:IsA("Tool")then hookTool(v)end
-end))
-end
-if lp.Character then scanChar(lp.Character)end
-table.insert(conns,lp.CharacterAdded:Connect(scanChar))
-getgenv().__trailCleanup=function()
-for _,c in ipairs(conns)do c:Disconnect()end
-table.clear(conns)
-end
+if lp.Character then scanChar(lp.Character) end
+lp.CharacterAdded:Connect(scanChar)
 local L=newLayout()
 local refs={}
 local STYLES={{"gradient","漸變光束"},{"lightning","閃電"},{"plasma","電漿"},{"ribbon","波浪絲帶"},{"orb","能量球串"},{"spiral","螺旋光束"},{"dual","雙光束"},{"rainbow","彩虹過渡"}}
@@ -1932,8 +1921,6 @@ refreshStyleBtn()
 end
 table.insert(onClose,function()
 T.enabled=false
-bus.fn=nil
-getgenv().__trailCleanup()
 if T.fx then T.fx:Destroy()end
 end)
 end
