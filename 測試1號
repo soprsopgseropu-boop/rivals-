@@ -21,6 +21,7 @@ local W,BK=Color3.new(1,1,1),Color3.new(0,0,0)
 local BG,BG2,HB=Color3.fromRGB(8,8,8),Color3.fromRGB(16,16,16),Color3.fromRGB(0,0,0)
 local ELc,GR,GLOW=Color3.fromRGB(34,34,34),Color3.fromRGB(150,150,150),Color3.fromRGB(235,235,235)
 local onClose={}
+local crossCenterFn=nil
 Settings.NameSpoof=false
 Settings.YourName="himyoubaba"
 Settings.EnemyName="机器人"
@@ -964,9 +965,10 @@ return ch~=nil and ch:FindFirstChildOfClass("Tool")~=nil
 end
 local overlayGui=N("ScreenGui",{Name="CompetitorCrosshairOverlay",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=50})
 if not pcall(function()overlayGui.Parent=CoreGui end)then overlayGui.Parent=PlayerGui end
-local HS=170
+local HS=0
 local C=HS/2
 local holder=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(HS,HS),BackgroundTransparency=1},overlayGui)
+crossCenterFn=function()return holder.AbsolutePosition+holder.AbsoluteSize/2 end
 local function newHolder()
 return N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(1,1),BackgroundTransparency=1},holder)
 end
@@ -1292,6 +1294,7 @@ table.insert(onClose,function()
 conn:Disconnect()
 restoreVanilla()
 overlayGui:Destroy()
+crossCenterFn=nil
 end)
 end
 local function buildTrail(page)
@@ -1506,8 +1509,8 @@ local cam=Workspace.CurrentCamera
 if not ch or not cam then return end
 local muzzle=findMuzzle(ch,cam)
 if not muzzle then return end
-local vp=cam.ViewportSize
-local ray=cam:ViewportPointToRay(vp.X/2,vp.Y/2)
+local center=cam.ViewportSize/2
+local ray=cam:ViewportPointToRay(center.X,center.Y)
 T.rp.FilterDescendantsInstances=makeFilter()
 local res=Workspace:Raycast(ray.Origin,ray.Direction*2000,T.rp)
 local hitPos=res and res.Position or(ray.Origin+ray.Direction*2000)
