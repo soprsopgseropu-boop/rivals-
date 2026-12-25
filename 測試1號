@@ -1462,7 +1462,7 @@ local lp=Players.LocalPlayer
 local PlayerGui=lp:WaitForChild("PlayerGui")
 pcall(function() local o=CoreGui:FindFirstChild("BulletTrailPanel") if o then o:Destroy() end end)
 pcall(function() local o=PlayerGui:FindFirstChild("BulletTrailPanel") if o then o:Destroy() end end)
-local T={enabled=false,style="gradient",lifetime=1.0,opacity=100,thickness=0.12,colorA=Color3.fromRGB(56,189,248),colorB=Color3.fromRGB(232,121,249),colorRatio=50,rainbow=false,rp=RaycastParams.new(),lastAmmo=nil,lastItem=nil,fx=nil,lastShot=0}
+local T={enabled=false,style="gradient",lifetime=1.0,opacity=100,thickness=0.12,colorA=Color3.fromRGB(56,189,248),colorB=Color3.fromRGB(232,121,249),colorRatio=50,rainbow=false,offX=0.7,offY=-0.6,rp=RaycastParams.new(),lastAmmo=nil,lastItem=nil,fx=nil,lastShot=0}
 T.rp.FilterType=Enum.RaycastFilterType.Exclude
 T.rp.RespectCanCollide=false
 local FC
@@ -1505,10 +1505,10 @@ end
 local function fxRoot()
 if T.fx and T.fx.Parent then return T.fx end
 for _,v in ipairs(Workspace:GetChildren())do
-if v.Name=="_TrailPanelFX" then v:Destroy() end
+if v.Name=="_YinYangTrail" then v:Destroy() end
 end
 local f=Instance.new("Folder")
-f.Name="_TrailPanelFX"
+f.Name="_YinYangTrail"
 f.Parent=Workspace
 T.fx=f
 return f
@@ -1523,6 +1523,7 @@ p.Size=Vector3.new(th,th,l)
 p.CFrame=CFrame.lookAt((p0+p1)*0.5,p1)
 p.Parent=c
 end
+local function near(t)return math.clamp(t*4,0,1)end
 local function drawTrail(origin,hitPos)
 local prev=origin
 local style=T.style
@@ -1574,7 +1575,7 @@ for k=1,sub do
 local tt=k/sub
 local target=p0:Lerp(p1,tt)
 local cur=target
-if not(i==segs and k==sub)then cur=target+pp*((math.random()*2-1)*amp)end
+if not(i==segs and k==sub)then cur=target+pp*((math.random()*2-1)*amp*near(t0+(t1-t0)*(k/sub)))end
 beam(prev,cur,segmentColor(t0+(t1-t0)*(k/sub)),T.thickness*1.05,folder)
 prev=cur
 end
@@ -1582,14 +1583,14 @@ elseif style=="plasma" then
 local th=T.thickness*(0.65+math.sin(tm*math.pi)*1.25)
 beam(p0,p1,col,th,folder)
 elseif style=="ribbon" then
-local w0=pp*(math.sin(t0*math.pi*6)*0.22)
-local w1=pp*(math.sin(t1*math.pi*6)*0.22)
+local w0=pp*(math.sin(t0*math.pi*6)*0.22*near(t0))
+local w1=pp*(math.sin(t1*math.pi*6)*0.22*near(t1))
 beam(p0+w0,p1+w1,col,T.thickness*0.85,folder)
 beam(p0-w0,p1-w1,col,T.thickness*0.85,folder)
 elseif style=="dual" then
-local off=pp*0.25
-beam(p0+off,p1+off,col,T.thickness*0.85,folder)
-beam(p0-off,p1-off,col,T.thickness*0.85,folder)
+local o0,o1=pp*(0.25*near(t0)),pp*(0.25*near(t1))
+beam(p0+o0,p1+o1,col,T.thickness*0.85,folder)
+beam(p0-o0,p1-o1,col,T.thickness*0.85,folder)
 elseif style=="spiral" then
 local ang0=t0*math.pi*6
 local ang1=t1*math.pi*6
@@ -1624,34 +1625,12 @@ end
 if folder.Parent then folder:Destroy() end
 end)
 end
-local MUZZLE_NAMES={"muzzle","barrel","firepoint","guntip","槍口"}
 local function findMuzzle(ch,cam)
-local function scan(container)
-for _,d in ipairs(container:GetDescendants())do
-local pos
-if d:IsA("Attachment")then pos=d.WorldPosition elseif d:IsA("BasePart")then pos=d.Position end
-if pos then
-local nm=d.Name:lower()
-for _,key in ipairs(MUZZLE_NAMES)do
-local rel=cam.CFrame:PointToObjectSpace(pos)
-if nm:find(key,1,true)and rel.Z<0 and rel.Magnitude<25 then return pos end
-end
-end
-end
-end
-for _,c in ipairs(cam:GetChildren())do
-if c:IsA("Model")then
-local p=scan(c)
-if p then return p end
-end
-end
-local p=scan(ch)
-if p then return p end
 local head=ch:FindFirstChild("Head")
 if head and(head.Position-cam.CFrame.Position).Magnitude>3 then
 return head.Position+cam.CFrame.LookVector*2
 end
-return cam.CFrame:PointToWorldSpace(Vector3.new(0.7,-0.6,-2.5))
+return cam.CFrame:PointToWorldSpace(Vector3.new(T.offX,T.offY,-2.5))
 end
 local function aimPoint(cam)
 local vp=cam.ViewportSize
@@ -1706,8 +1685,11 @@ bus.hooked=true
 end
 end)
 if getgenv().__trailCleanup then pcall(getgenv().__trailCleanup)end
+if getgenv().BulletTrailDestroy then pcall(getgenv().BulletTrailDestroy)end
 local conns={}
 table.insert(conns,RunService.Heartbeat:Connect(function()
+local stale=Workspace:FindFirstChild("_TrailPanelFX")
+if stale then stale:Destroy()end
 if not FC then return end
 local ok,item,ammo=pcall(function()
 local it=FC.LocalFighter.EquippedItem
@@ -1782,6 +1764,8 @@ lf:Destroy()
 end)
 end
 end)
+sl("起點 左右","offX",-2,2,.1)
+sl("起點 上下","offY",-2,1,.1)
 sl("線粗細","thickness",.04,.6,.02)
 sl("透明度 %","opacity",5,100,5)
 sl("顯示時間 (秒)","lifetime",.2,5,.1)
@@ -1804,7 +1788,7 @@ end
 return v
 end
 getgenv().__trailSer=function()
-return{enabled=T.enabled,style=T.style,lifetime=T.lifetime,opacity=T.opacity,thickness=T.thickness,colorA=serVal(T.colorA),colorB=serVal(T.colorB),colorRatio=T.colorRatio,rainbow=T.rainbow}
+return{enabled=T.enabled,style=T.style,lifetime=T.lifetime,opacity=T.opacity,thickness=T.thickness,colorA=serVal(T.colorA),colorB=serVal(T.colorB),colorRatio=T.colorRatio,rainbow=T.rainbow,offX=T.offX,offY=T.offY}
 end
 getgenv().__trailApply=function(st)
 if type(st)~="table"then return end
@@ -1817,6 +1801,8 @@ T.colorA=st.colorA and desVal(st.colorA)or Color3.fromRGB(56,189,248)
 T.colorB=st.colorB and desVal(st.colorB)or Color3.fromRGB(232,121,249)
 T.colorRatio=tonumber(st.colorRatio)or 50
 T.rainbow=st.rainbow==true
+T.offX=tonumber(st.offX)or 0.7
+T.offY=tonumber(st.offY)or -0.6
 for _,f in ipairs(refs)do pcall(f)end
 refreshStyleBtn()
 end
@@ -1830,6 +1816,8 @@ T.colorA=Color3.fromRGB(56,189,248)
 T.colorB=Color3.fromRGB(232,121,249)
 T.colorRatio=50
 T.rainbow=false
+T.offX=0.7
+T.offY=-0.6
 for _,f in ipairs(refs)do pcall(f)end
 refreshStyleBtn()
 end
