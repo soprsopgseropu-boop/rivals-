@@ -169,9 +169,7 @@ local picker
 local function closePicker()
 if picker then picker:Destroy()picker=nil end
 end
-local curTab=1
 local function sw(k)
-curTab=k
 closePicker()
 for i=1,NP do
 pgs[i].Visible=i==k
@@ -327,7 +325,7 @@ table.insert(refs,upd)
 end
 local hasFS=type(writefile)=="function"and type(readfile)=="function"and type(isfile)=="function"
 local allRefreshers={}
-local repeatOn=true
+local repeatOn=false
 local ready=false
 local savedState=nil
 local function snapshotAll()
@@ -337,7 +335,6 @@ if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
 if getgenv().__trailSer then d._trail=getgenv().__trailSer() end
 if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
 if getgenv().__soundSer then d._sound=getgenv().__soundSer() end
-d._tab=curTab
 d._lock=lk
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
@@ -368,7 +365,6 @@ if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cros
 if d._trail and getgenv().__trailApply then pcall(getgenv().__trailApply,d._trail) end
 if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._dance) end
 if d._sound and getgenv().__soundApply then pcall(getgenv().__soundApply,d._sound) end
-if type(d._tab)=="number"and pgs[d._tab]then sw(d._tab)end
 if type(d._lock)=="boolean"then lk=d._lock lkBtn.Text=lk and"🔒"or"🔓"end
 local q=d._ui
 if type(q)=="table"and type(q.x)=="number"then
@@ -419,13 +415,13 @@ if getgenv().__trailReset then pcall(getgenv().__trailReset) end
 if getgenv().__danceReset then pcall(getgenv().__danceReset) end
 if getgenv().__soundReset then pcall(getgenv().__soundReset) end
 savedState=nil
-repeatOn=true
+repeatOn=false
 lastJson=""
 if hasFS and isfile(FILE) then pcall(function()delfile(FILE)end) end
 for _,fn in pairs(allRefreshers) do pcall(fn) end
 ts("已重置所有設置")
 end)
-u("TextLabel",{Size=UDim2.new(1,-6,0,40),BackgroundTransparency=1,Text="開啟時每次變更自動保存\n關閉後保留最後一次存檔",TextColor3=GR,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=L()},p)
+u("TextLabel",{Size=UDim2.new(1,-6,0,40),BackgroundTransparency=1,Text="開啟重複儲存後\n每次變更都會自動保存",TextColor3=GR,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=L()},p)
 end
 do
 local p=pgs[1]
@@ -494,6 +490,12 @@ setMenu(not m.Visible)
 end)
 ob.Size=UDim2.fromOffset(0,0)
 tw(ob,.5,{Size=UDim2.fromOffset(34,34)},Enum.EasingStyle.Back)
+local function spoofNum(text,old)
+local v=tonumber(text)
+if not v or v~=v or v<0 then return old end
+return math.floor(math.min(v,9e18))
+end
+local function fmtNum(v)return string.format("%.0f",v)end
 local function buildSpoof(page)
 local L=newLayout()
 local refs={}
@@ -515,25 +517,24 @@ enemyNameBox.FocusLost:Connect(function()Settings.EnemyName=enemyNameBox.Text en
 table.insert(allRefreshers,function()enemyNameBox.Text=Settings.EnemyName end)
 checkRow(page,"等級偽裝",L,function()return Settings.LevelSpoof end,function(v)Settings.LevelSpoof=v end,refs)
 local levelValBox=makeInput(page,"等級值",L)
-levelValBox.Text=tostring(Settings.LevelValue)
+levelValBox.Text=fmtNum(Settings.LevelValue)
 levelValBox.FocusLost:Connect(function()
-local n=tonumber(levelValBox.Text) or Settings.LevelValue
-Settings.LevelValue=math.clamp(math.floor(n),0,9999)
-levelValBox.Text=tostring(Settings.LevelValue)
+Settings.LevelValue=spoofNum(levelValBox.Text,Settings.LevelValue)
+levelValBox.Text=fmtNum(Settings.LevelValue)
 end)
-table.insert(allRefreshers,function()levelValBox.Text=tostring(Settings.LevelValue) end)
+table.insert(allRefreshers,function()levelValBox.Text=fmtNum(Settings.LevelValue) end)
 checkRow(page,"連勝偽裝",L,function()return Settings.WinStreakSpoof end,function(v)Settings.WinStreakSpoof=v end,refs)
 local winValBox=makeInput(page,"連勝值",L)
-winValBox.Text=tostring(Settings.WinStreakValue)
+winValBox.Text=fmtNum(Settings.WinStreakValue)
 winValBox.FocusLost:Connect(function()
-local n=tonumber(winValBox.Text) or Settings.WinStreakValue
-Settings.WinStreakValue=math.clamp(math.floor(n),0,9999)
-winValBox.Text=tostring(Settings.WinStreakValue)
+Settings.WinStreakValue=spoofNum(winValBox.Text,Settings.WinStreakValue)
+winValBox.Text=fmtNum(Settings.WinStreakValue)
 end)
-table.insert(allRefreshers,function()winValBox.Text=tostring(Settings.WinStreakValue) end)
+table.insert(allRefreshers,function()winValBox.Text=fmtNum(Settings.WinStreakValue) end)
 table.insert(allRefreshers,function()for _,f in ipairs(refs)do f()end end)
 end
 local function buildSound(page)
+local FEATURE_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E9%9F%B3%E6%95%88"
 local Snd={
 HitNotifs=false,
 NotifDuration=3,
@@ -558,6 +559,41 @@ local Sounds={
 }
 local CustomSounds={}
 local HiddenSounds={}
+local featureLoaded=false
+local loading=false
+local function loadFeature()
+while loading do task.wait()end
+if featureLoaded then return true end
+loading=true
+local ok,err=pcall(function()
+loadstring(game:HttpGet(FEATURE_URL))()
+end)
+if not ok then
+warn("[SoundSwitch] 功能加載失敗: "..tostring(err))
+loading=false
+ts("音效加載失敗")
+return false
+end
+featureLoaded=true
+loading=false
+local fs=getgenv().SoundPanelSettings
+if fs then for k,v in pairs(Snd)do fs[k]=v end end
+local rcu=getgenv().SoundCustomSounds
+if rcu then for k,v in pairs(CustomSounds)do rcu[k]=v end CustomSounds=rcu end
+local rhd=getgenv().SoundHiddenSounds
+if rhd then for k,v in pairs(HiddenSounds)do rhd[k]=v end HiddenSounds=rhd end
+if getgenv().SoundEnsurePool then for _,v in pairs(CustomSounds)do getgenv().SoundEnsurePool(v)end end
+if Snd.MuteAllSound and getgenv().SoundToggleMuteAll then getgenv().SoundToggleMuteAll(true)end
+return true
+end
+local function syncToFeature(key)
+if not featureLoaded then return end
+local fs=getgenv().SoundPanelSettings
+if fs then fs[key]=Snd[key] end
+if key=="MuteAllSound" and getgenv().SoundToggleMuteAll then
+getgenv().SoundToggleMuteAll(Snd[key])
+end
+end
 local L=newLayout()
 local refs={}
 local function refreshAll()for _,f in ipairs(refs)do pcall(f)end end
@@ -571,13 +607,20 @@ local function upd()box.BackgroundColor3=Snd[key]and W or ELc box.Text=Snd[key]a
 upd()
 table.insert(refs,upd)
 box.Activated:Connect(function()
-Snd[key]=not Snd[key]
+if not Snd[key]then
+if not loadFeature()then return end
+Snd[key]=true
+else
+Snd[key]=false
+end
+syncToFeature(key)
 upd()
 end)
 end
 local function sndSlider(text,key,mn,mx,step,suf)
 slider(page,text,L,function()return mn,mx end,step or 1,function()return Snd[key]end,function(v)
 Snd[key]=v
+syncToFeature(key)
 end,refs)
 end
 local function sndInput(text,key,onlyNum)
@@ -590,6 +633,7 @@ box.Text=tostring(Snd[key])
 else
 Snd[key]=box.Text
 end
+syncToFeature(key)
 end)
 table.insert(refs,function()
 if box:IsFocused()then return end
@@ -618,6 +662,7 @@ local sel=u("TextButton",{Size=UDim2.new(1,-24,1,0),BackgroundColor3=(Snd[key]==
 rc(sel,4)
 sel.MouseButton1Click:Connect(function()
 Snd[key]=name
+syncToFeature(key)
 btn.Text=text.."："..tostring(Snd[key])
 lf:Destroy()
 end)
@@ -627,6 +672,8 @@ del.MouseButton1Click:Connect(function()
 HiddenSounds[name]=true
 if Snd.SelectedHitSound==name then Snd.SelectedHitSound="锈病爆头"end
 if Snd.SelectedKillSound==name then Snd.SelectedKillSound="锈病爆头"end
+syncToFeature("SelectedHitSound")
+syncToFeature("SelectedKillSound")
 if key=="SelectedHitSound"then btn.Text=text.."："..tostring(Snd[key])end
 lf:Destroy()
 end)
@@ -648,12 +695,15 @@ sndSlider("擊殺音效音量","KillSoundVolume",0,200,1,"%")
 sndInput("音效名稱","SoundName",false)
 sndInput("音效ID","SoundID",true)
 makeButton(page,"創建音效",L,function()
+if not loadFeature()then return end
 local name=Snd.SoundName
 local id=tonumber(Snd.SoundID)
 if not name or name==""then ts("請輸入音效名稱")return end
 if not id then ts("音效ID只能是數字")return end
 CustomSounds[name]="rbxassetid://"..tostring(id)
 HiddenSounds[name]=nil
+if getgenv().SoundCustomSounds then getgenv().SoundCustomSounds[name]=CustomSounds[name]end
+if getgenv().SoundEnsurePool then getgenv().SoundEnsurePool("rbxassetid://"..tostring(id))end
 ts("已創建音效："..name)
 end)
 sndToggle("一鍵靜音遊戲聲音","MuteAllSound")
@@ -678,10 +728,21 @@ end
 if type(st._custom)=="table"then
 CustomSounds={}
 for k,v in pairs(st._custom)do CustomSounds[k]=v end
+if getgenv().SoundCustomSounds then
+for k,v in pairs(CustomSounds)do getgenv().SoundCustomSounds[k]=v end
+end
 end
 if type(st._hidden)=="table"then
 HiddenSounds={}
 for k,v in pairs(st._hidden)do HiddenSounds[k]=v end
+if getgenv().SoundHiddenSounds then
+for k,v in pairs(HiddenSounds)do getgenv().SoundHiddenSounds[k]=v end
+end
+end
+if featureLoaded then
+for k,v in pairs(Snd)do syncToFeature(k)end
+elseif Snd.HitNotifs or Snd.HitSounds or Snd.KillSounds or Snd.MuteAllSound then
+task.spawn(loadFeature)
 end
 refreshAll()
 end
@@ -701,8 +762,15 @@ MuteAllSound=false,
 })do Snd[k]=v end
 CustomSounds={}
 HiddenSounds={}
+if featureLoaded then
+for k,v in pairs(Snd)do syncToFeature(k)end
+end
 refreshAll()
 end
+table.insert(onClose,function()
+if featureLoaded and getgenv().SoundPanelDestroy then getgenv().SoundPanelDestroy()end
+featureLoaded=false
+end)
 end
 local function buildCross(page)
 local Players=game:GetService("Players")
@@ -724,7 +792,7 @@ local GR=Color3.fromRGB(150,150,150)
 local BG=Color3.fromRGB(20,20,20)
 local PRESET_FILE="CompetitorCrosshair_Presets.json"
 local DEFAULTS={
-enabled=true,
+enabled=false,
 up=true,down=true,left=true,right=true,
 ur=true,ul=true,dr=true,dl=true,
 sur=true,sul=true,sdr=true,sdl=true,
@@ -753,7 +821,7 @@ end
 local currentPresetName="預設"
 local PresetStore={list={},order={}}
 local refreshAllFns={}
-local liveAutoApply=true
+local liveAutoApply=false
 local LIMITS={min=-40,max=100}
 local function serializeColor(c)return{R=c.R,G=c.G,B=c.B}end
 local function deserializeColor(t)
@@ -843,9 +911,10 @@ PresetStore.list[currentPresetName]=deserializeState(serializeState(S))
 savePresetFile()
 end
 local rebuildExtraUI
-local function applyStateToS(st)
+local SWITCHES={enabled=true,spin=true,spinTrail=true,rainbowCrosshair=true,rainbowButtons=true}
+local function applyStateToS(st,keep)
 for k in pairs(DEFAULTS)do
-if st[k]~=nil then
+if st[k]~=nil and not(keep and SWITCHES[k])then
 if type(DEFAULTS[k])=="table"then
 local arr={}
 for i,item in ipairs(st[k])do arr[i]=item end
@@ -879,7 +948,7 @@ if type(data.limits.max)=="number"then LIMITS.max=data.limits.max end
 end
 if type(data.current)=="string"and PresetStore.list[data.current]then
 currentPresetName=data.current
-applyStateToS(PresetStore.list[currentPresetName])
+applyStateToS(PresetStore.list[currentPresetName],true)
 end
 end
 local function N(c,p,par)
@@ -1261,10 +1330,11 @@ end
 end
 local function refreshAll()for _,f in ipairs(refs)do f()end end
 table.insert(refreshAllFns,refreshAll)
-getgenv().__crossSer=function()local out=serializeState(S)out._live=liveAutoApply return out end
+getgenv().__crossSer=function()local out=serializeState(S)out._live=liveAutoApply out._preset=currentPresetName return out end
 getgenv().__crossApply=function(st)
 if type(st)=="table"then
 if type(st._live)=="boolean"then liveAutoApply=st._live end
+if st._preset and PresetStore.list[st._preset]then currentPresetName=st._preset end
 applyStateToS(deserializeState(st))
 end
 end
@@ -1318,10 +1388,11 @@ selBtn=btn("",function()
 if #PresetStore.order==0 then return end
 local at=table.find(PresetStore.order,currentPresetName)or 0
 currentPresetName=PresetStore.order[at%#PresetStore.order+1]
-applyStateToS(PresetStore.list[currentPresetName])
+applyStateToS(PresetStore.list[currentPresetName],true)
 refreshName()
 savePresetFile()
 end)
+table.insert(refreshAllFns,refreshName)
 local function store(name)
 if not PresetStore.list[name]then table.insert(PresetStore.order,name)end
 PresetStore.list[name]=deserializeState(serializeState(S))
@@ -1342,7 +1413,7 @@ PresetStore.list[currentPresetName]=nil
 local at=table.find(PresetStore.order,currentPresetName)
 if at then table.remove(PresetStore.order,at)end
 currentPresetName="預設"
-applyStateToS(PresetStore.list[currentPresetName]or DEFAULTS)
+applyStateToS(PresetStore.list[currentPresetName]or DEFAULTS,true)
 refreshName()
 savePresetFile()
 end)
@@ -2072,7 +2143,7 @@ if not ok then warn("[陰陽] "..v[3].."分頁建立失敗: "..tostring(err))end
 end
 task.spawn(function()
 task.wait(0.5)
-if savedState then
+if repeatOn and savedState then
 local ok,err=pcall(applySnapshot,savedState)
 if ok then ts("已恢復上次設置")else warn("[陰陽] 讀檔失敗: "..tostring(err))end
 end
