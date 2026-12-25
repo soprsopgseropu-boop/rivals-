@@ -41,16 +41,16 @@ local ls=lp:FindFirstChild("CustomLeaderstats")
 if ls then
 if Settings.LevelSpoof then
 local l=ls:FindFirstChild("Level")
-if l and l:IsA("IntValue") then l.Value=Settings.LevelValue end
+if l and l:IsA("IntValue") then l.Value=math.min(Settings.LevelValue,9e18) end
 pcall(function()lp:SetAttribute("Level",Settings.LevelValue)end)
 end
 if Settings.WinStreakSpoof then
 local s=ls:FindFirstChild("Win Streak")
 if s and s:IsA("Folder") then
 local v=s:FindFirstChildWhichIsA("IntValue")
-if v then v.Value=Settings.WinStreakValue end
+if v then v.Value=math.min(Settings.WinStreakValue,9e18) end
 elseif s and s:IsA("IntValue") then
-s.Value=Settings.WinStreakValue
+s.Value=math.min(Settings.WinStreakValue,9e18)
 end
 pcall(function()lp:SetAttribute("StatisticDuelsWinStreak",Settings.WinStreakValue)end)
 end
@@ -330,7 +330,7 @@ local ready=false
 local savedState=nil
 local function snapshotAll()
 local d={}
-for k,v in pairs(Settings)do d[k]=v end
+for k,v in pairs(Settings)do d[k]=v==math.huge and"inf"or v end
 if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
 if getgenv().__trailSer then d._trail=getgenv().__trailSer() end
 if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
@@ -357,7 +357,10 @@ end
 local function applySnapshot(d)
 if type(d)~="table"then return end
 for k,v in pairs(d)do
-if k:sub(1,1)~="_"and k~="DeviceType"then Settings[k]=v end
+if k:sub(1,1)~="_"and k~="DeviceType"then
+if v=="inf"and(k=="LevelValue"or k=="WinStreakValue")then v=math.huge end
+Settings[k]=v
+end
 end
 pcall(applySpoof)
 for _,fn in pairs(allRefreshers)do pcall(fn)end
@@ -491,9 +494,9 @@ end)
 ob.Size=UDim2.fromOffset(0,0)
 tw(ob,.5,{Size=UDim2.fromOffset(34,34)},Enum.EasingStyle.Back)
 local function spoofNum(text,old)
-local v=tonumber(text)
+local v=text:lower():match("^%s*inf%s*$")and math.huge or tonumber(text)
 if not v or v~=v or v<0 then return old end
-return math.floor(math.min(v,9e18))
+return math.floor(v)
 end
 local function fmtNum(v)return string.format("%.0f",v)end
 local function buildSpoof(page)
@@ -532,6 +535,11 @@ winValBox.Text=fmtNum(Settings.WinStreakValue)
 end)
 table.insert(allRefreshers,function()winValBox.Text=fmtNum(Settings.WinStreakValue) end)
 table.insert(allRefreshers,function()for _,f in ipairs(refs)do f()end end)
+table.insert(onClose,function()
+Settings.NameSpoof=false
+Settings.LevelSpoof=false
+Settings.WinStreakSpoof=false
+end)
 end
 local function buildSound(page)
 local FEATURE_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E9%9F%B3%E6%95%88"
@@ -772,6 +780,10 @@ end
 refreshAll()
 end
 table.insert(onClose,function()
+for _,k in ipairs({"HitNotifs","HitSounds","KillSounds"})do
+Snd[k]=false
+if featureLoaded then syncToFeature(k)end
+end
 if featureLoaded and getgenv().SoundPanelDestroy then getgenv().SoundPanelDestroy()end
 featureLoaded=false
 end)
@@ -1735,9 +1747,7 @@ local ch=lp.Character
 local cam=Workspace.CurrentCamera
 if not ch or not cam then return end
 local muzzle=findMuzzle(ch,cam)
-local cf=T.shotCF and now-T.shotAt<0.5 and T.shotCF or nil
-T.shotCF=nil
-local hitPos=aimPoint(cam,cf)
+local hitPos=aimPoint(cam)
 local look=cam.CFrame.LookVector
 if(hitPos-muzzle):Dot(look)<1 then return end
 T.lastShot=now
@@ -1745,9 +1755,7 @@ drawTrail(muzzle,hitPos)
 end
 local ammoWorks=false
 local function otherShot()
-if not ammoWorks then doShot()return end
-local cam=Workspace.CurrentCamera
-if cam and(not T.shotCF or tick()-(T.shotAt or 0)>0.5)then T.shotCF=cam.CFrame T.shotAt=tick()end
+if not ammoWorks then doShot()end
 end
 local bus=getgenv().__trailBus or{}
 getgenv().__trailBus=bus
