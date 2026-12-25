@@ -204,6 +204,9 @@ b.TextSize=11
 b.LayoutOrder=L()
 return b
 end
+local function label(parent,text,L)
+return u("TextLabel",{Size=UDim2.new(1,-6,0,14),BackgroundTransparency=1,Text=text,TextColor3=GR,TextSize=11,Font=Enum.Font.GothamBold,LayoutOrder=L()},parent)
+end
 local function makeInput(parent,text,L)
 local f=u("Frame",{Size=UDim2.new(1,-6,0,24),BackgroundTransparency=1,LayoutOrder=L()},parent)
 u("TextLabel",{Size=UDim2.new(.35,0,1,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},f)
@@ -391,6 +394,7 @@ table.insert(onClose,function()saveNow()end)
 do
 local p=pgs[11]
 local L=newLayout()
+label(p,"── 自動儲存 ──",L)
 checkRow(p,"重複儲存",L,function()return repeatOn end,function(v)
 if not hasFS then repeatOn=v ts("無檔案權限")return end
 if not v then saveNow()end
@@ -424,7 +428,7 @@ local p=pgs[1]
 local L=newLayout()
 local bx=u("TextBox",{Size=UDim2.new(1,-6,0,26),BackgroundColor3=ELc,TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,ClearTextOnFocus=false,Text="",Visible=false,LayoutOrder=999},p)
 rc(bx,7)
-u("TextLabel",{Size=UDim2.new(1,-6,0,14),BackgroundTransparency=1,Text="製作者",TextColor3=GR,TextSize=11,Font=Enum.Font.GothamBold,LayoutOrder=L()},p)
+label(p,"製作者",L)
 local pic=u("ImageLabel",{Size=UDim2.fromOffset(82,82),BackgroundColor3=ELc,Image="rbxassetid://89162075826648",ScaleType=Enum.ScaleType.Fit,LayoutOrder=L()},p)
 rc(pic,12)
 st(pic,W,1.5,0)
@@ -501,6 +505,7 @@ local b=makeButton(page,text,L,cb)
 table.insert(strokes,b:FindFirstChildOfClass("UIStroke"))
 return b
 end
+label(page,"── 自製偽裝 ──",L)
 checkRow(page,"啟用名字偽裝",L,function()return Settings.NameSpoof end,function(v)Settings.NameSpoof=v end,refs)
 local yourNameBox=makeInput(page,"你的名字",L)
 yourNameBox.Text=Settings.YourName
@@ -682,6 +687,7 @@ table.insert(refs,function()
 btn.Text=text.."："..tostring(Snd[key])
 end)
 end
+label(page,"── 音效設定 ──",L)
 sndToggle("啟用命中/擊殺提示","HitNotifs")
 sndSlider("提示顯示時間","NotifDuration",1,20,1,"s")
 sndToggle("啟用命中音效","HitSounds")
@@ -770,6 +776,9 @@ if featureLoaded and getgenv().SoundPanelDestroy then getgenv().SoundPanelDestro
 featureLoaded=false
 end)
 end
+-- ============================================================
+-- 準心分頁：原版 準心.Lua 完整代碼，原封不動
+-- ============================================================
 local function buildCross(page)
 local Players=game:GetService("Players")
 local RunService=game:GetService("RunService")
@@ -790,19 +799,19 @@ local GR=Color3.fromRGB(150,150,150)
 local BG=Color3.fromRGB(20,20,20)
 local PRESET_FILE="CompetitorCrosshair_Presets.json"
 local DEFAULTS={
-enabled=false,
+enabled=true,
 up=true,down=true,left=true,right=true,
 ur=true,ul=true,dr=true,dl=true,
 sur=true,sul=true,sdr=true,sdl=true,
 dot=true,outline=true,ring=true,
 dotSize=0,dotSquare=false,
-ringSquare=false,ringSize=30,ringThick=2,ringRot=0,ringColor=W,
-cLen=12,cThick=2,cGap=6,cRot=0,cColor=W,
-xLen=10,xThick=2,xGap=6,xRot=0,xColor=W,
-sLen=10,sThick=2,sGap=6,sRot=0,sColor=W,
-spin=false,spinSpeed=90,
-spinTrail=false,spinTrailCount=8,spinTrailOpacity=60,
-opacity=100,
+ringSquare=false,ringSize=0,ringThick=0,ringRot=0,ringColor=W,
+cLen=0,cThick=0,cGap=0,cRot=0,cColor=W,
+xLen=0,xThick=0,xGap=0,xRot=0,xColor=W,
+sLen=0,sThick=0,sGap=0,sRot=0,sColor=W,
+spin=false,spinSpeed=0,
+spinTrail=false,spinTrailCount=0,spinTrailOpacity=0,
+opacity=0,
 totalScale=100,
 rainbowCrosshair=false,rainbowButtons=false,
 extraComponents={},
@@ -820,7 +829,7 @@ end
 local currentPresetName="預設"
 local PresetStore={list={},order={}}
 local refreshAllFns={}
-local liveAutoApply=false
+local liveAutoApply=true
 local LIMITS={min=-40,max=100}
 local function serializeColor(c)return{R=c.R,G=c.G,B=c.B}end
 local function deserializeColor(t)
@@ -910,10 +919,9 @@ PresetStore.list[currentPresetName]=deserializeState(serializeState(S))
 savePresetFile()
 end
 local rebuildExtraUI
-local SWITCHES={enabled=true,spin=true,spinTrail=true,rainbowCrosshair=true,rainbowButtons=true}
-local function applyStateToS(st,keep)
+local function applyStateToS(st)
 for k in pairs(DEFAULTS)do
-if st[k]~=nil and not(keep and SWITCHES[k])then
+if st[k]~=nil then
 if type(DEFAULTS[k])=="table"then
 local arr={}
 for i,item in ipairs(st[k])do arr[i]=item end
@@ -947,7 +955,7 @@ if type(data.limits.max)=="number"then LIMITS.max=data.limits.max end
 end
 if type(data.current)=="string"and PresetStore.list[data.current]then
 currentPresetName=data.current
-applyStateToS(PresetStore.list[currentPresetName],true)
+applyStateToS(PresetStore.list[currentPresetName])
 end
 end
 local function N(c,p,par)
@@ -990,6 +998,17 @@ end)
 UIS.InputEnded:Connect(function(i)
 if Lock and isPress(i)and sameEnd(Lock,i)then releaseLock()end
 end)
+local function tap(btn,fn)
+local down=false
+btn.InputBegan:Connect(function(i)if isPress(i)then down=true end end)
+btn.InputEnded:Connect(function(i)if isPress(i)then down=false end end)
+btn.MouseButton1Click:Connect(function()
+if down then down=false fn() end
+end)
+btn.Activated:Connect(function()
+if down then down=false fn() end
+end)
+end
 local FC
 pcall(function()
 local ps=lp:FindFirstChild("PlayerScripts")
@@ -1290,650 +1309,1604 @@ else
 for i=1,20 do trailGhosts[i].root.Visible=false end
 end
 end
-gui=g
-local L=newLayout()
-local refs={}
-local strokes={}
-local function btn(text,cb)
-local b=makeButton(page,text,L,cb)
-table.insert(strokes,b:FindFirstChildOfClass("UIStroke"))
+gui=N("ScreenGui",{Name="CompetitorCrosshairPanel",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2147483647})
+if not pcall(function()gui.Parent=CoreGui end)then gui.Parent=PlayerGui end
+local main=N("Frame",{Size=UDim2.fromOffset(270,200),Position=UDim2.fromOffset(30,60),BackgroundColor3=BG,BorderSizePixel=0,Active=true},gui)
+RC(main,10)
+local rainbowTargets={}
+local function regRainbow(stroke,tr)table.insert(rainbowTargets,{stroke,tr or .5})end
+regRainbow(STR(main,GR,1.2,.35),.35)
+local titleBar=N("Frame",{Size=UDim2.new(1,0,0,26),BackgroundColor3=Color3.fromRGB(28,28,28),BorderSizePixel=0,Active=true},main)
+RC(titleBar,10)
+N("TextLabel",{Size=UDim2.new(1,-36,1,0),Position=UDim2.fromOffset(12,0),BackgroundTransparency=1,Text="競爭者準心",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left},titleBar)
+local closeBtn=N("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-26,.5,-9),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},titleBar)
+RC(closeBtn,4)
+STR(closeBtn)
+local topBar=N("Frame",{Size=UDim2.new(1,-8,0,26),Position=UDim2.fromOffset(4,30),BackgroundColor3=Color3.fromRGB(26,26,26),BorderSizePixel=0},main)
+RC(topBar,6)
+STR(topBar,GR,1,.5)
+local topScroll=N("ScrollingFrame",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X},topBar)
+N("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder,VerticalAlignment=Enum.VerticalAlignment.Center},topScroll)
+N("UIPadding",{PaddingLeft=UDim.new(0,4),PaddingRight=UDim.new(0,4),PaddingTop=UDim.new(0,3),PaddingBottom=UDim.new(0,3)},topScroll)
+local function topBtn(text,order,width)
+local b=N("TextButton",{Size=UDim2.fromOffset(width or 60,18),BackgroundColor3=ELc,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,LayoutOrder=order},topScroll)
+RC(b,4)
+STR(b,GR,1,.5)
 return b
 end
-local function limits()return LIMITS.min,LIMITS.max end
-local function chk(text,key)
-checkRow(page,text,L,function()return S[key]end,function(v)S[key]=v syncCurrentPreset()end,refs)
-end
-local function sl(text,key,step,range)
-slider(page,text,L,range or limits,step or 1,function()return S[key]end,function(v)S[key]=v syncCurrentPreset()end,refs)
-end
-local function col(text,key)
-colorRow(page,text,L,function()return S[key]end,function(c)S[key]=c syncCurrentPreset()end,refs)
-end
-local function toggles(list)
-local f=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
-n("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder},f)
-for i,v in ipairs(list)do
-local b=bt(v[1],ELc,UDim2.new(1/#list,-3,1,0),nil,f)
-b.LayoutOrder=i
-local function upd()b.BackgroundColor3=S[v[2]]and W or ELc b.TextColor3=S[v[2]]and BK or W end
-upd()
-table.insert(refs,upd)
-b.Activated:Connect(function()S[v[2]]=not S[v[2]]upd()syncCurrentPreset()end)
+local presetSelectBtn=topBtn("▽ 預設",1,110)
+local saveAsBtn=topBtn("創建",2,50)
+local overwriteBtn=topBtn("覆蓋",3,50)
+local liveMonitorBtn=topBtn("實時更新：開",4,100)
+local limitBtn=topBtn("上下限",5,55)
+local resetBtn=topBtn("重置預設",6,80)
+local function setBtnState(b,active)
+if active then
+b.BackgroundColor3=W
+b.TextColor3=BK
+else
+b.BackgroundColor3=ELc
+b.TextColor3=W
 end
 end
-local function refreshAll()for _,f in ipairs(refs)do f()end end
-table.insert(refreshAllFns,refreshAll)
-getgenv().__crossSer=function()local out=serializeState(S)out._live=liveAutoApply out._preset=currentPresetName return out end
-getgenv().__crossApply=function(st)
-if type(st)=="table"then
-if type(st._live)=="boolean"then liveAutoApply=st._live end
-if st._preset and PresetStore.list[st._preset]then currentPresetName=st._preset end
-applyStateToS(deserializeState(st))
+local function refreshPresetBtn()
+presetSelectBtn.Text="▽ "..currentPresetName
 end
-end
-local minRow=u("Frame",{Size=UDim2.new(1,-6,0,24),BackgroundTransparency=1,LayoutOrder=L()},page)
-u("TextLabel",{Size=UDim2.new(.35,0,1,0),BackgroundTransparency=1,Text="下限 -",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},minRow)
-local minBox=u("TextBox",{Size=UDim2.new(.65,0,1,0),Position=UDim2.fromScale(.35,0),BackgroundColor3=ELc,TextColor3=W,Text=tostring(LIMITS.min),TextSize=11,Font=Enum.Font.Gotham,BorderSizePixel=0,ClearTextOnFocus=false},minRow)
-rc(minBox,6)
-local maxRow=u("Frame",{Size=UDim2.new(1,-6,0,24),BackgroundTransparency=1,LayoutOrder=L()},page)
-u("TextLabel",{Size=UDim2.new(.35,0,1,0),BackgroundTransparency=1,Text="上限 +",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},maxRow)
-local maxBox=u("TextBox",{Size=UDim2.new(.65,0,1,0),Position=UDim2.fromScale(.35,0),BackgroundColor3=ELc,TextColor3=W,Text=tostring(LIMITS.max),TextSize=11,Font=Enum.Font.Gotham,BorderSizePixel=0,ClearTextOnFocus=false},maxRow)
-rc(maxBox,6)
-local function applyLimits()
-local mn=tonumber((minBox.Text:gsub("[^%-%d%.]","")))
-local mx=tonumber((maxBox.Text:gsub("[^%-%d%.]","")))
-if not mn or not mx then minBox.Text=tostring(LIMITS.min)maxBox.Text=tostring(LIMITS.max)return end
-if mn==mx then minBox.Text=tostring(LIMITS.min)maxBox.Text=tostring(LIMITS.max)return end
-if mn>mx then mn,mx=mx,mn end
-LIMITS.min=mn
-LIMITS.max=mx
-minBox.Text=tostring(LIMITS.min)
-maxBox.Text=tostring(LIMITS.max)
-for _,fn in ipairs(refreshAllFns)do pcall(fn)end
+local function openPresetList()
+local old=gui:FindFirstChild("PresetListPopup")
+if old then old:Destroy() return end
+local listFrame=N("Frame",{Name="PresetListPopup",Size=UDim2.fromOffset(220,200),Position=UDim2.fromOffset(main.AbsolutePosition.X,main.AbsolutePosition.Y+62),BackgroundColor3=Color3.fromRGB(22,22,22),BorderSizePixel=0,Active=true,ZIndex=50},gui)
+RC(listFrame,8)
+STR(listFrame,GR,1.2,.3)
+N("TextLabel",{Size=UDim2.new(1,-34,0,22),Position=UDim2.fromOffset(10,4),BackgroundTransparency=1,Text="選擇設置",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=51},listFrame)
+local closeList=N("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-26,0,4),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=51},listFrame)
+RC(closeList,4)
+tap(closeList,function()listFrame:Destroy()end)
+local scrollList=N("ScrollingFrame",{Size=UDim2.new(1,-8,1,-32),Position=UDim2.fromOffset(4,28),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ZIndex=51},listFrame)
+N("UIListLayout",{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},scrollList)
+for _,name in ipairs(PresetStore.order)do
+local row=N("Frame",{Size=UDim2.new(1,-4,0,22),BackgroundTransparency=1,LayoutOrder=1,ZIndex=52},scrollList)
+local selBtn=N("TextButton",{Size=UDim2.new(1,-22,1,0),BackgroundColor3=name==currentPresetName and W or ELc,Text=name,TextColor3=name==currentPresetName and BK or W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=53},row)
+RC(selBtn,4)
+STR(selBtn,GR,1,.5)
+tap(selBtn,function()
+currentPresetName=name
+applyStateToS(PresetStore.list[name])
+refreshPresetBtn()
 savePresetFile()
-end
-minBox.FocusLost:Connect(applyLimits)
-maxBox.FocusLost:Connect(applyLimits)
-table.insert(refreshAllFns,function()
-minBox.Text=tostring(LIMITS.min)
-maxBox.Text=tostring(LIMITS.max)
+listFrame:Destroy()
 end)
-getgenv().__crossReset=function()
-applyStateToS(deserializeState({}))
-S.extraComponents={}
-rebuildExtraUI()
-LIMITS.min=-40
-LIMITS.max=100
-PresetStore.list={}
-PresetStore.order={}
-currentPresetName="預設"
-PresetStore.list["預設"]=deserializeState(serializeState(S))
-table.insert(PresetStore.order,"預設")
-savePresetFile()
-refreshAll()
+local delBtn=N("TextButton",{Size=UDim2.fromOffset(20,20),Position=UDim2.new(1,-22,.5,-10),BackgroundColor3=ELc,Text="×",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=54},row)
+RC(delBtn,4)
+STR(delBtn,GR,1,.5)
+tap(delBtn,function()
+if PresetStore.list[name]then
+PresetStore.list[name]=nil
+for i,n in ipairs(PresetStore.order)do
+if n==name then table.remove(PresetStore.order,i)break end
 end
-local nameBox=makeInput(page,"名稱",L)
-local selBtn
-local function refreshName()selBtn.Text="▽ "..currentPresetName end
-selBtn=btn("",function()
-if #PresetStore.order==0 then return end
-local at=table.find(PresetStore.order,currentPresetName)or 0
-currentPresetName=PresetStore.order[at%#PresetStore.order+1]
-applyStateToS(PresetStore.list[currentPresetName],true)
-refreshName()
+if currentPresetName==name then currentPresetName="預設"end
+refreshPresetBtn()
 savePresetFile()
+listFrame:Destroy()
+end
 end)
-table.insert(refreshAllFns,refreshName)
-local function store(name)
+end
+end
+tap(presetSelectBtn,openPresetList)
+local function openNameDialog(title,callback)
+local old=gui:FindFirstChild("NameDialogPopup")
+if old then old:Destroy()end
+local dialog=N("Frame",{Name="NameDialogPopup",Size=UDim2.fromOffset(220,120),Position=UDim2.fromOffset(main.AbsolutePosition.X+50,main.AbsolutePosition.Y+120),BackgroundColor3=Color3.fromRGB(22,22,22),BorderSizePixel=0,Active=true,ZIndex=80},gui)
+RC(dialog,10)
+STR(dialog,GR,1.2,.3)
+N("TextLabel",{Size=UDim2.new(1,-20,0,22),Position=UDim2.fromOffset(10,6),BackgroundTransparency=1,Text=title,TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=81},dialog)
+local input=N("TextBox",{Size=UDim2.new(1,-20,0,22),Position=UDim2.fromOffset(10,32),BackgroundColor3=ELc,TextColor3=W,TextSize=12,PlaceholderText="設定名稱",ClearTextOnFocus=false,BorderSizePixel=0,ZIndex=81},dialog)
+RC(input,4)
+STR(input,GR,1,.5)
+local ok=N("TextButton",{Size=UDim2.fromOffset(90,22),Position=UDim2.fromOffset(10,70),BackgroundColor3=ELc,Text="確認",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=81},dialog)
+RC(ok,4)
+STR(ok,GR,1,.5)
+local cancel=N("TextButton",{Size=UDim2.fromOffset(90,22),Position=UDim2.fromOffset(120,70),BackgroundColor3=ELc,Text="取消",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=81},dialog)
+RC(cancel,4)
+STR(cancel,GR,1,.5)
+tap(cancel,function()dialog:Destroy()end)
+tap(ok,function()
+local name=input.Text:gsub("^%s+",""):gsub("%s+$","")
+if name==""then return end
+callback(name)
+dialog:Destroy()
+end)
+input:CaptureFocus()
+end
+tap(saveAsBtn,function()
+openNameDialog("創建設置",function(name)
 if not PresetStore.list[name]then table.insert(PresetStore.order,name)end
 PresetStore.list[name]=deserializeState(serializeState(S))
 currentPresetName=name
-refreshName()
-savePresetFile()
-end
-btn("創建",function()
-local name=nameBox.Text:gsub("^%s+",""):gsub("%s+$","")
-if name==""then ts("請輸入名稱")return end
-store(name)
-ts("已創建")
-end)
-btn("覆蓋",function()store(currentPresetName)ts("已覆蓋")end)
-btn("刪除目前設置",function()
-if currentPresetName=="預設"then ts("預設不能刪除")return end
-PresetStore.list[currentPresetName]=nil
-local at=table.find(PresetStore.order,currentPresetName)
-if at then table.remove(PresetStore.order,at)end
-currentPresetName="預設"
-applyStateToS(PresetStore.list[currentPresetName]or DEFAULTS,true)
-refreshName()
+refreshPresetBtn()
 savePresetFile()
 end)
-checkRow(page,"實時更新",L,function()return liveAutoApply end,function(v)liveAutoApply=v end,refs)
-btn("重置預設",function()
-applyStateToS(deserializeState({}))
-S.extraComponents={}
-rebuildExtraUI()
-syncCurrentPreset()
-ts("已重置")
 end)
-chk("啟用準心","enabled")
-toggles({{"上","up"},{"下","down"},{"左","left"},{"右","right"}})
-toggles({{"右上","ur"},{"左上","ul"},{"右下","dr"},{"左下","dl"}})
-toggles({{"＼右上","sur"},{"＼左上","sul"},{"＼右下","sdr"},{"＼左下","sdl"}})
-toggles({{"中心","dot"},{"外框","outline"},{"圓圈","ring"}})
-chk("旋轉準心","spin")
-sl("旋轉速度","spinSpeed",5)
-checkRow(page,"旋轉拖尾",L,function()return S.spinTrail end,function(v)
-S.spinTrail=v
-if v then
-S.spin=true
-if math.abs(S.spinSpeed)<1 then S.spinSpeed=90 end
+tap(overwriteBtn,function()
+if not PresetStore.list[currentPresetName]then table.insert(PresetStore.order,currentPresetName)end
+PresetStore.list[currentPresetName]=deserializeState(serializeState(S))
+savePresetFile()
+end)
+local function refreshLiveMonitorBtn()
+liveMonitorBtn.Text="實時更新："..(liveAutoApply and "開" or "關")
+setBtnState(liveMonitorBtn,liveAutoApply)
 end
-refreshAll()
-syncCurrentPreset()
-end,refs)
-sl("拖尾數量","spinTrailCount",1,function()return 1,20 end)
-sl("拖尾透明度","spinTrailOpacity",1,function()return 0,100 end)
-local dotShape
-local function dotShapeText()dotShape.Text=S.dotSquare and"形狀：正方形"or"形狀：圓形"end
-dotShape=btn("",function()S.dotSquare=not S.dotSquare dotShapeText()syncCurrentPreset()end)
-dotShapeText()
-table.insert(refs,dotShapeText)
-local shape
-local function shapeText()shape.Text=S.ringSquare and"形狀：正方形"or"形狀：圓圈"end
-shape=btn("",function()S.ringSquare=not S.ringSquare shapeText()syncCurrentPreset()end)
-shapeText()
-table.insert(refs,shapeText)
-sl("大小","ringSize")sl("粗細","ringThick")sl("旋轉角度","ringRot")col("圓圈顏色","ringColor")
-for _,v in ipairs({{"經典十字","c"},{"十字X","x"},{"斜線＼","s"}})do
-sl("長度",v[2].."Len")sl("粗細",v[2].."Thick")sl("間隔",v[2].."Gap")sl("旋轉角度",v[2].."Rot")col(v[1].."顏色",v[2].."Color")
+tap(liveMonitorBtn,function()
+liveAutoApply=not liveAutoApply
+refreshLiveMonitorBtn()
+end)
+tap(resetBtn,function()
+for k,v in pairs(DEFAULTS)do
+if type(v)=="table"then
+local nt={}
+for i,item in ipairs(v)do nt[i]=item end
+S[k]=nt
+else
+S[k]=v
 end
-sl("總大小","totalScale",1,function()return 10,400 end)
-sl("中心點大小","dotSize")
-sl("不透明度","opacity",1,function()return 0,100 end)
-chk("準心彩虹色","rainbowCrosshair")
-chk("按鈕彩虹色","rainbowButtons")
-local made={}
-for _,k in ipairs({{"circle","圓圈"},{"cross","十字"},{"slash","斜線"},{"dot","點"}})do
-btn("＋ "..k[2],function()
-table.insert(S.extraComponents,{kind=k[1],size=k[1]=="dot"and 8 or 30,thick=2,gap=6,rot=0,color=W})
+end
+for _,fn in ipairs(refreshAllFns)do pcall(fn)end
 rebuildExtraUI()
 syncCurrentPreset()
 end)
+tap(limitBtn,function()
+local old=gui:FindFirstChild("LimitPopup")
+if old then old:Destroy() return end
+local pop=N("Frame",{Name="LimitPopup",Size=UDim2.fromOffset(230,170),Position=UDim2.fromOffset(main.AbsolutePosition.X+50,main.AbsolutePosition.Y+120),BackgroundColor3=Color3.fromRGB(22,22,22),BorderSizePixel=0,Active=true,ZIndex=82},gui)
+RC(pop,10)
+STR(pop,GR,1.2,.3)
+N("TextLabel",{Size=UDim2.new(1,-20,0,22),Position=UDim2.fromOffset(10,6),BackgroundTransparency=1,Text="上下限設定",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=83},pop)
+N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,36),BackgroundTransparency=1,Text="下限",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=83},pop)
+local minBox=N("TextBox",{Size=UDim2.fromOffset(130,22),Position=UDim2.fromOffset(70,34),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.min),ZIndex=83},pop)
+RC(minBox,4)
+STR(minBox,GR,1,.5)
+N("TextLabel",{Size=UDim2.fromOffset(50,20),Position=UDim2.fromOffset(10,66),BackgroundTransparency=1,Text="上限",TextColor3=GR,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=83},pop)
+local maxBox=N("TextBox",{Size=UDim2.fromOffset(130,22),Position=UDim2.fromOffset(70,64),BackgroundColor3=ELc,TextColor3=W,TextSize=11,ClearTextOnFocus=false,Font=Enum.Font.GothamBold,BorderSizePixel=0,Text=tostring(LIMITS.max),ZIndex=83},pop)
+RC(maxBox,4)
+STR(maxBox,GR,1,.5)
+local statusLbl=N("TextLabel",{Size=UDim2.new(1,-20,0,16),Position=UDim2.fromOffset(10,92),BackgroundTransparency=1,Text="",TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=83},pop)
+local applyBtn=N("TextButton",{Size=UDim2.fromOffset(95,22),Position=UDim2.fromOffset(10,114),BackgroundColor3=ELc,Text="套用",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=83},pop)
+RC(applyBtn,4)
+STR(applyBtn,GR,1,.5)
+local closeBtn2=N("TextButton",{Size=UDim2.fromOffset(95,22),Position=UDim2.fromOffset(120,114),BackgroundColor3=ELc,Text="取消",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=83},pop)
+RC(closeBtn2,4)
+STR(closeBtn2,GR,1,.5)
+closeBtn2.MouseButton1Click:Connect(function()pop:Destroy()end)
+applyBtn.MouseButton1Click:Connect(function()
+local mn=tonumber((minBox.Text:gsub("[^%-%d%.]","")))
+local mx=tonumber((maxBox.Text:gsub("[^%-%d%.]","")))
+if not mn or not mx then statusLbl.Text="請輸入有效數字" return end
+if mn==mx then statusLbl.Text="下限不能等於上限" return end
+if mn>mx then mn,mx=mx,mn end
+LIMITS.min=mn
+LIMITS.max=mx
+for _,fn in ipairs(refreshAllFns)do pcall(fn)end
+savePresetFile()
+pop:Destroy()
+end)
+end)
+scroll=N("ScrollingFrame",{Size=UDim2.new(1,-8,1,-66),Position=UDim2.fromOffset(4,62),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y},main)
+N("UIListLayout",{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder},scroll)
+N("UIPadding",{PaddingTop=UDim.new(0,3),PaddingBottom=UDim.new(0,6),PaddingLeft=UDim.new(0,4),PaddingRight=UDim.new(0,4)},scroll)
+scroll.InputBegan:Connect(function(i)
+if not isPress(i)then return end
+task.defer(function()
+if not Lock then Lock,LockFn,LockEnd=i,nil,nil end
+end)
+end)
+local order=0
+local function nextOrder()order+=1 return order end
+local function makeSection(text)
+N("TextLabel",{Size=UDim2.new(1,0,0,16),BackgroundTransparency=1,Text="── "..text.." ──",TextColor3=GR,TextSize=11,Font=Enum.Font.GothamBold,LayoutOrder=nextOrder()},scroll)
 end
-local base=L()
+local function makeCheckRow(text,key,onToggle)
+local row=N("Frame",{Size=UDim2.new(1,0,0,22),BackgroundTransparency=1,LayoutOrder=nextOrder()},scroll)
+local box=N("TextButton",{Size=UDim2.fromOffset(16,16),Position=UDim2.new(0,2,.5,-8),BackgroundColor3=ELc,Text="",TextColor3=BK,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},row)
+RC(box,4)
+local st=STR(box)
+N("TextLabel",{Size=UDim2.new(1,-26,1,0),Position=UDim2.fromOffset(24,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
+local function refresh()
+box.BackgroundColor3=S[key]and W or ELc
+box.Text=S[key]and"✓"or""
+box.TextColor3=BK
+st.Color=S[key]and W or GR
+end
+refresh()
+table.insert(refreshAllFns,refresh)
+tap(box,function()
+S[key]=not S[key]
+refresh()
+if onToggle then onToggle(S[key]) end
+syncCurrentPreset()
+end)
+end
+local function makeMiniRow()
+local r=N("Frame",{Size=UDim2.new(1,0,0,21),BackgroundTransparency=1,LayoutOrder=nextOrder()},scroll)
+N("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},r)
+return r
+end
+local function makeMiniToggle(parent,text,key)
+local b=N("TextButton",{Size=UDim2.fromOffset(46,21),Text=text,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,BackgroundColor3=ELc},parent)
+RC(b,4)
+local st=STR(b,GR,1,.5)
+local function refresh()
+b.BackgroundColor3=S[key]and W or ELc
+b.TextColor3=S[key]and BK or W
+st.Color=S[key]and W or GR
+end
+refresh()
+table.insert(refreshAllFns,refresh)
+tap(b,function()S[key]=not S[key]refresh()syncCurrentPreset()end)
+end
+local function makeSlider(text,step,suffix,key,rangeMin,rangeMax)
+local row=N("Frame",{Size=UDim2.new(1,0,0,30),BackgroundTransparency=1,LayoutOrder=nextOrder()},scroll)
+N("TextLabel",{Size=UDim2.new(1,-54,0,12),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
+local vb=N("TextBox",{Size=UDim2.fromOffset(50,15),Position=UDim2.new(1,-50,0,0),BackgroundColor3=ELc,TextColor3=W,TextSize=10,ClearTextOnFocus=true,Font=Enum.Font.GothamBold,BorderSizePixel=0},row)
+RC(vb,4)
+STR(vb,GR,1,.5)
+local tr=N("Frame",{Size=UDim2.new(1,-4,0,5),Position=UDim2.fromOffset(2,19),BackgroundColor3=ELc,BorderSizePixel=0},row)
+RC(tr,3)
+STR(tr,GR,1,.6)
+local fl=N("Frame",{Size=UDim2.new(0,0,1,0),BackgroundColor3=W,BorderSizePixel=0},tr)
+RC(fl,3)
+local kn=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(10,10),BackgroundColor3=W,BorderSizePixel=0},tr)
+RC(kn,5)
+STR(kn,BK,1,.3)
+local function bounds()
+local a,b=LIMITS.min,LIMITS.max
+if rangeMin then a=rangeMin end
+if rangeMax then b=rangeMax end
+return a,b
+end
+local function show(v)
+local mn,mx=bounds()
+local span=math.max(mx-mn,0.001)
+local posVal=math.clamp(v,mn,mx)
+local r=math.clamp((posVal-mn)/span,0,1)
+fl.Size=UDim2.new(r,0,1,0)
+kn.Position=UDim2.new(r,0,.5,0)
+vb.Text=tostring(v)..suffix
+end
+local function set(v)
+local mn,mx=bounds()
+local span=mx-mn
+if span<=0 then span=0.001 end
+v=math.clamp(math.floor((v-mn)/step+.5)*step+mn,mn,mx)
+S[key]=v
+show(v)
+end
+show(S[key])
+table.insert(refreshAllFns,function()show(S[key])end)
+vb.FocusLost:Connect(function()
+local num=tonumber((vb.Text:gsub("[^%-%d%.]","")))
+if num then set(num)syncCurrentPreset()else show(S[key])end
+end)
+local function fromX(x)
+local mn,mx=bounds()
+set(mn+(mx-mn)*math.clamp((x-tr.AbsolutePosition.X)/math.max(tr.AbsoluteSize.X,1),0,1))
+end
+tr.InputBegan:Connect(function(i)
+if not isPress(i)then return end
+if acquire(i,function(j)fromX(j.Position.X)syncCurrentPreset()end)then fromX(i.Position.X)syncCurrentPreset()end
+end)
+end
+local swatches={}
+local function openColorPicker(key,onChange)
+local old=gui:FindFirstChild("ColorPickerPopup")
+if old then old:Destroy()end
+local vs=Workspace.CurrentCamera.ViewportSize
+local px=main.AbsolutePosition.X+main.AbsoluteSize.X+6
+if px+200>vs.X then px=math.max(0,main.AbsolutePosition.X-206)end
+local py=math.clamp(main.AbsolutePosition.Y,0,math.max(0,vs.Y-200))
+local pop=N("Frame",{Name="ColorPickerPopup",Size=UDim2.fromOffset(190,190),Position=UDim2.fromOffset(px,py),BackgroundColor3=BK,BorderSizePixel=0,Active=true},gui)
+RC(pop,10)
+STR(pop,GR,1.2,.3)
+local xBtn=N("TextButton",{Size=UDim2.fromOffset(20,18),Position=UDim2.new(1,-24,0,5),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=10},pop)
+RC(xBtn,4)
+STR(xBtn,GR,1,.5)
+tap(xBtn,function()pop:Destroy()end)
+local initColor=(key and S[key])or W
+local h,s,v=initColor:ToHSV()
+local R=70
+local area=N("Frame",{Size=UDim2.fromOffset(R*2,R*2),Position=UDim2.fromOffset(10,24),BackgroundTransparency=1},pop)
+local gB=area
+local ringCount=120
+local rm=R-7
+local rw=2*math.pi*rm/ringCount*1.5
+for i=0,ringCount-1 do
+local a=(i/ringCount)*math.pi*2
+N("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset(R+math.cos(a)*rm,R+math.sin(a)*rm),Size=UDim2.fromOffset(14,rw),BackgroundColor3=Color3.fromHSV(i/ringCount,1,1),BorderSizePixel=0,Rotation=math.deg(a)},gB)
+end
+local ringKnob=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(8,18),BackgroundColor3=W,BorderSizePixel=0,ZIndex=3},gB)
+RC(ringKnob,3)
+STR(ringKnob,Color3.fromRGB(60,60,60),1.2,0)
+local SQ=80
+local sq=N("Frame",{Position=UDim2.fromOffset(R-SQ/2,R-SQ/2),Size=UDim2.fromOffset(SQ,SQ),BackgroundColor3=Color3.fromHSV(h,1,1),BorderSizePixel=0},gB)
+local wh=N("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=W,BorderSizePixel=0},sq)
+N("UIGradient",{Rotation=0,Transparency=NumberSequence.new(0,1)},wh)
+local bl=N("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=BK,BorderSizePixel=0},sq)
+N("UIGradient",{Rotation=90,Transparency=NumberSequence.new(1,0)},bl)
+local svDot=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(10,10),BackgroundTransparency=1,ZIndex=3},sq)
+RC(svDot,5)
+N("UIStroke",{Color=W,Thickness=1.6},svDot)
+N("UIStroke",{Color=BK,Thickness=.6},svDot)
+local function refresh()
+local ang=h*math.pi*2
+ringKnob.Position=UDim2.fromOffset(R+math.cos(ang)*rm,R+math.sin(ang)*rm)
+ringKnob.Rotation=math.deg(ang)
+sq.BackgroundColor3=Color3.fromHSV(h,1,1)
+svDot.Position=UDim2.fromOffset(s*SQ,(1-v)*SQ)
+end
+local function apply()
+local c=Color3.fromHSV(h,s,v)
+if key then
+S[key]=c
+if swatches[key]then swatches[key].BackgroundColor3=c end
+end
+if onChange then onChange(c) end
+syncCurrentPreset()
+end
+local function handle(m,j)
+local rx=j.Position.X-area.AbsolutePosition.X-R
+local ry=j.Position.Y-area.AbsolutePosition.Y-R
+if m=="hue"then
+local a=math.atan2(ry,rx)
+if a<0 then a+=math.pi*2 end
+h=a/(math.pi*2)
+elseif m=="sv"then
+s=math.clamp((rx+SQ/2)/SQ,0,1)
+v=1-math.clamp((ry+SQ/2)/SQ,0,1)
+end
+refresh()
+apply()
+end
+local areaHit=N("TextButton",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text="",AutoButtonColor=false,ZIndex=6},area)
+areaHit.InputBegan:Connect(function(i)
+if not isPress(i)then return end
+local rx=i.Position.X-area.AbsolutePosition.X-R
+local ry=i.Position.Y-area.AbsolutePosition.Y-R
+local d=math.sqrt(rx*rx+ry*ry)
+local m
+if d>=R-16 and d<=R+2 then m="hue"
+elseif math.abs(rx)<=SQ/2+2 and math.abs(ry)<=SQ/2+2 then m="sv"end
+if m and acquire(i,function(j)handle(m,j)end)then handle(m,i)end
+end)
+refresh()
+end
+local function makeColorButton(text,key)
+local b=N("TextButton",{Size=UDim2.new(1,0,0,24),BackgroundColor3=ELc,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,LayoutOrder=nextOrder()},scroll)
+RC(b,4)
+regRainbow(STR(b,GR,1,.5),.5)
+local sw=N("Frame",{Size=UDim2.fromOffset(14,14),Position=UDim2.fromOffset(6,5),BackgroundColor3=S[key],BorderSizePixel=0},b)
+RC(sw,3)
+STR(sw,W,1,.2)
+swatches[key]=sw
+table.insert(refreshAllFns,function()sw.BackgroundColor3=S[key]end)
+tap(b,function()openColorPicker(key)end)
+end
+local function makeRingShapeButton()
+local b=N("TextButton",{Size=UDim2.new(1,0,0,24),BackgroundColor3=ELc,TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,LayoutOrder=nextOrder()},scroll)
+RC(b,4)
+regRainbow(STR(b,GR,1,.5),.5)
+local function refresh()b.Text=S.ringSquare and"形狀：正方形"or"形狀：圓圈"end
+refresh()
+table.insert(refreshAllFns,refresh)
+tap(b,function()S.ringSquare=not S.ringSquare refresh()syncCurrentPreset()end)
+end
+local function makeDotShapeButton()
+local b=N("TextButton",{Size=UDim2.new(1,0,0,24),BackgroundColor3=ELc,TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,LayoutOrder=nextOrder()},scroll)
+RC(b,4)
+regRainbow(STR(b,GR,1,.5),.5)
+local function refresh()b.Text=S.dotSquare and"形狀：正方形"or"形狀：圓形"end
+refresh()
+table.insert(refreshAllFns,refresh)
+tap(b,function()S.dotSquare=not S.dotSquare refresh()syncCurrentPreset()end)
+end
+local function makeDynSlider(parent,text,step,suffix,getter,setter)
+local row=N("Frame",{Size=UDim2.new(1,0,0,28),BackgroundTransparency=1,LayoutOrder=nextOrder()},parent)
+N("TextLabel",{Size=UDim2.new(1,-54,0,12),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
+local vb=N("TextBox",{Size=UDim2.fromOffset(50,15),Position=UDim2.new(1,-50,0,0),BackgroundColor3=ELc,TextColor3=W,TextSize=10,ClearTextOnFocus=true,Font=Enum.Font.GothamBold,BorderSizePixel=0},row)
+RC(vb,4)
+STR(vb,GR,1,.5)
+local tr=N("Frame",{Size=UDim2.new(1,-4,0,5),Position=UDim2.fromOffset(2,17),BackgroundColor3=ELc,BorderSizePixel=0},row)
+RC(tr,3)
+STR(tr,GR,1,.6)
+local fl=N("Frame",{Size=UDim2.new(0,0,1,0),BackgroundColor3=W,BorderSizePixel=0},tr)
+RC(fl,3)
+local kn=N("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(10,10),BackgroundColor3=W,BorderSizePixel=0},tr)
+RC(kn,5)
+STR(kn,BK,1,.3)
+local function show(v)
+local mn,mx=LIMITS.min,LIMITS.max
+local span=math.max(mx-mn,0.001)
+local posVal=math.clamp(v,mn,mx)
+local r=math.clamp((posVal-mn)/span,0,1)
+fl.Size=UDim2.new(r,0,1,0)
+kn.Position=UDim2.new(r,0,.5,0)
+vb.Text=tostring(v)..suffix
+end
+local function set(v)
+local mn,mx=LIMITS.min,LIMITS.max
+local span=mx-mn
+if span<=0 then span=0.001 end
+v=math.clamp(math.floor((v-mn)/step+.5)*step+mn,mn,mx)
+setter(v)
+show(v)
+end
+show(getter())
+vb.FocusLost:Connect(function()
+local num=tonumber((vb.Text:gsub("[^%-%d%.]","")))
+if num then set(num)syncCurrentPreset()else show(getter())end
+end)
+local function fromX(x)
+local mn,mx=LIMITS.min,LIMITS.max
+set(mn+(mx-mn)*math.clamp((x-tr.AbsolutePosition.X)/math.max(tr.AbsoluteSize.X,1),0,1))
+end
+tr.InputBegan:Connect(function(i)
+if not isPress(i)then return end
+if acquire(i,function(j)fromX(j.Position.X)syncCurrentPreset()end)then fromX(i.Position.X)syncCurrentPreset()end
+end)
+return {show=function()show(getter())end}
+end
+local extraListRef=N("Frame",{Size=UDim2.new(1,0,0,0),BackgroundTransparency=1,LayoutOrder=9999,AutomaticSize=Enum.AutomaticSize.Y},scroll)
+N("UIListLayout",{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},extraListRef)
 rebuildExtraUI=function()
-for _,o in ipairs(made)do o:Destroy()end
-made={}
-local order=base
-local function nx()order+=1 return order end
-for idx,comp in ipairs(S.extraComponents)do
-local erefs={}
-local function part(text,field)
-slider(page,text,nx,limits,1,function()return comp[field]or 0 end,function(v)comp[field]=v syncCurrentPreset()end,erefs)
+for _,c in ipairs(extraListRef:GetChildren())do
+if not c:IsA("UIListLayout") then c:Destroy() end
 end
-makeButton(page,"刪除部件 "..idx.."："..tostring(comp.kind),nx,function()
+for idx,comp in ipairs(S.extraComponents)do
+local hdr=N("Frame",{Size=UDim2.new(1,0,0,22),BackgroundTransparency=1,LayoutOrder=nextOrder()},extraListRef)
+N("TextLabel",{Size=UDim2.new(1,-26,1,0),BackgroundTransparency=1,Text="部件 "..idx.."："..tostring(comp.kind),TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left},hdr)
+local delBtn=N("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-24,.5,-9),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},hdr)
+RC(delBtn,4)
+STR(delBtn,GR,1,.5)
+tap(delBtn,function()
 table.remove(S.extraComponents,idx)
 rebuildExtraUI()
 syncCurrentPreset()
 end)
-part("大小","size")
-if comp.kind~="dot"then
-part("粗細","thick")
-if comp.kind~="circle"then part("間隔","gap")end
+local kind=comp.kind or "circle"
+if kind~="dot" then
+makeDynSlider(extraListRef,"大小",1,"px",function()return comp.size or 30 end,function(v)comp.size=v end)
+makeDynSlider(extraListRef,"粗細",1,"px",function()return comp.thick or 2 end,function(v)comp.thick=v end)
+if kind=="cross" or kind=="slash" then
+makeDynSlider(extraListRef,"間隔",1,"px",function()return comp.gap or 0 end,function(v)comp.gap=v end)
 end
-part("旋轉角度","rot")
-colorRow(page,"顏色",nx,function()return comp.color or W end,function(c)comp.color=c syncCurrentPreset()end,erefs)
+else
+makeDynSlider(extraListRef,"大小",1,"px",function()return comp.size or 10 end,function(v)comp.size=v end)
+end
+makeDynSlider(extraListRef,"旋轉角度",1,"°",function()return comp.rot or 0 end,function(v)comp.rot=v end)
+local cbBtn=N("TextButton",{Size=UDim2.new(1,0,0,22),BackgroundColor3=ELc,Text="顏色",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,LayoutOrder=nextOrder()},extraListRef)
+RC(cbBtn,4)
+STR(cbBtn,GR,1,.5)
+local sw=N("Frame",{Size=UDim2.fromOffset(14,14),Position=UDim2.fromOffset(6,4),BackgroundColor3=comp.color or W,BorderSizePixel=0},cbBtn)
+RC(sw,3)
+STR(sw,W,1,.2)
+tap(cbBtn,function()
+openColorPicker(nil,function(c)
+comp.color=c
+sw.BackgroundColor3=c
+end)
+end)
 end
 end
+makeCheckRow("啟用準心","enabled")
+makeSection("部件開關")
+local r1=makeMiniRow()
+makeMiniToggle(r1,"上","up")
+makeMiniToggle(r1,"下","down")
+makeMiniToggle(r1,"左","left")
+makeMiniToggle(r1,"右","right")
+local r2=makeMiniRow()
+makeMiniToggle(r2,"右上","ur")
+makeMiniToggle(r2,"左上","ul")
+makeMiniToggle(r2,"右下","dr")
+makeMiniToggle(r2,"左下","dl")
+local r3=makeMiniRow()
+makeMiniToggle(r3,"＼右上","sur")
+makeMiniToggle(r3,"＼左上","sul")
+makeMiniToggle(r3,"＼右下","sdr")
+makeMiniToggle(r3,"＼左下","sdl")
+local r4=makeMiniRow()
+makeMiniToggle(r4,"中心","dot")
+makeMiniToggle(r4,"外框","outline")
+makeMiniToggle(r4,"圓圈","ring")
+makeSection("旋轉")
+makeCheckRow("旋轉準心","spin")
+makeSlider("旋轉速度",5,"°/s","spinSpeed")
+makeCheckRow("旋轉拖尾","spinTrail",function(v)
+if v then
+if math.abs(S.spinSpeed)<1 then
+S.spinSpeed=90
+end
+for _,fn in ipairs(refreshAllFns)do pcall(fn)end
+end
+end)
+makeSlider("拖尾數量",1,"","spinTrailCount")
+makeSlider("拖尾透明度",1,"%","spinTrailOpacity")
+makeSection("中心點")
+makeDotShapeButton()
+makeSection("圓圈")
+makeRingShapeButton()
+makeSlider("大小",1,"px","ringSize")
+makeSlider("粗細",1,"px","ringThick")
+makeSlider("旋轉角度",1,"°","ringRot")
+makeColorButton("圓圈顏色","ringColor")
+makeSection("經典十字")
+makeSlider("長度",1,"px","cLen")
+makeSlider("粗細",1,"px","cThick")
+makeSlider("間隔",1,"px","cGap")
+makeSlider("旋轉角度",1,"°","cRot")
+makeColorButton("經典十字顏色","cColor")
+makeSection("十字X")
+makeSlider("長度",1,"px","xLen")
+makeSlider("粗細",1,"px","xThick")
+makeSlider("間隔",1,"px","xGap")
+makeSlider("旋轉角度",1,"°","xRot")
+makeColorButton("十字X顏色","xColor")
+makeSection("斜線＼")
+makeSlider("長度",1,"px","sLen")
+makeSlider("粗細",1,"px","sThick")
+makeSlider("間隔",1,"px","sGap")
+makeSlider("旋轉角度",1,"°","sRot")
+makeColorButton("斜線＼顏色","sColor")
+makeSection("尺寸")
+makeSlider("總大小",1,"%","totalScale",10,400)
+makeSlider("中心點大小",1,"px","dotSize")
+makeSection("全域")
+makeSlider("不透明度",1,"%","opacity")
+makeCheckRow("準心彩虹色","rainbowCrosshair")
+makeCheckRow("按鈕彩虹色","rainbowButtons")
+makeSection("自訂部件")
+local addBtn=N("TextButton",{Size=UDim2.new(1,0,0,26),BackgroundColor3=ELc,Text="＋ 新增部件",TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,LayoutOrder=nextOrder()},scroll)
+RC(addBtn,4)
+STR(addBtn,GR,1,.5)
+tap(addBtn,function()
+local old=gui:FindFirstChild("AddCompPopup")
+if old then old:Destroy() return end
+local pop=N("Frame",{Name="AddCompPopup",Size=UDim2.fromOffset(140,140),Position=UDim2.fromOffset(main.AbsolutePosition.X+60,main.AbsolutePosition.Y+120),BackgroundColor3=Color3.fromRGB(22,22,22),BorderSizePixel=0,Active=true,ZIndex=82},gui)
+RC(pop,8)
+STR(pop,GR,1.2,.3)
+local kinds={{"circle","圓圈"},{"cross","十字"},{"slash","斜線"},{"dot","點"}}
+for i,kd in ipairs(kinds)do
+local b=N("TextButton",{Size=UDim2.new(1,-8,0,26),Position=UDim2.fromOffset(4,4+(i-1)*30),BackgroundColor3=ELc,Text=kd[2],TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=83},pop)
+RC(b,4)
+STR(b,GR,1,.5)
+tap(b,function()
+local comp={kind=kd[1],size=30,thick=2,gap=6,rot=0,color=W}
+if kd[1]=="dot" then comp.size=8 end
+table.insert(S.extraComponents,comp)
+pop:Destroy()
+rebuildExtraUI()
+syncCurrentPreset()
+end)
+end
+end)
+rebuildExtraUI()
+RunService.RenderStepped:Connect(function(dt)
+if Lock and(Lock.UserInputState==Enum.UserInputState.End or Lock.UserInputState==Enum.UserInputState.Cancel)then
+releaseLock()
+end
+local t=tick()*.35
+for i,d in ipairs(rainbowTargets)do
+local st=d[1]
+if st.Parent then
+if S.rainbowButtons then
+st.Color=Color3.fromHSV((t+i*.07)%1,.75,1)
+st.Transparency=0
+else
+st.Color=GR
+st.Transparency=d[2]
+end
+end
+end
+updateCrosshair(dt)
+end)
+local function cleanupAll()
+S.enabled=false
+restoreVanilla()
+pcall(function()overlayGui:Destroy()end)
+pcall(function()gui:Destroy()end)
+end
+tap(closeBtn,cleanupAll)
+local dragStart,startPos
+titleBar.InputBegan:Connect(function(i)
+if not isPress(i)then return end
+local s0,p0=i.Position,main.Position
+if acquire(i,function(j)
+local d=j.Position-s0
+main.Position=UDim2.new(p0.X.Scale,p0.X.Offset+d.X,p0.Y.Scale,p0.Y.Offset+d.Y)
+end)then dragStart,startPos=s0,p0 end
+end)
+gui.Destroying:Connect(function()
+restoreVanilla()
+pcall(function()overlayGui:Destroy()end)
+end)
 if not PresetStore.list["預設"]then
 PresetStore.list["預設"]=deserializeState(serializeState(S))
 table.insert(PresetStore.order,"預設")
 end
 loadPresetFile()
-rebuildExtraUI()
-refreshAll()
-refreshName()
-local conn=RunService.RenderStepped:Connect(function(dt)
-local t=tick()*.35
-for i,s in ipairs(strokes)do
-s.Color=S.rainbowButtons and Color3.fromHSV((t+i*.07)%1,.75,1)or GR
+refreshPresetBtn()
+refreshLiveMonitorBtn()
+updateCrosshair(0)
 end
-updateCrosshair(dt)
-end)
-table.insert(onClose,function()
-conn:Disconnect()
-restoreVanilla()
-overlayGui:Destroy()
-end)
-end
+-- ============================================================
+-- 彈道分頁：原版 彈道.Lua 完整代碼，原封不動
+-- ============================================================
 local function buildTrail(page)
-local Players=game:GetService("Players")
-local RunService=game:GetService("RunService")
-local UIS=game:GetService("UserInputService")
-local Workspace=game:GetService("Workspace")
-local CoreGui=game:GetService("CoreGui")
-local lp=Players.LocalPlayer
-local PlayerGui=lp:WaitForChild("PlayerGui")
-pcall(function() local o=CoreGui:FindFirstChild("BulletTrailPanel") if o then o:Destroy() end end)
-pcall(function() local o=PlayerGui:FindFirstChild("BulletTrailPanel") if o then o:Destroy() end end)
-local T={enabled=false,style="gradient",lifetime=1.0,opacity=100,thickness=0.12,colorA=Color3.fromRGB(56,189,248),colorB=Color3.fromRGB(232,121,249),colorRatio=50,rp=RaycastParams.new(),lastAmmo=nil,lastItem=nil,fx=nil,lastShot=0}
-T.rp.FilterType=Enum.RaycastFilterType.Exclude
-T.rp.RespectCanCollide=false
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+local lp = Players.LocalPlayer
+local PlayerGui = lp:WaitForChild("PlayerGui")
+pcall(function() local o = CoreGui:FindFirstChild("BulletTrailPanel") if o then o:Destroy() end end)
+pcall(function() local o = PlayerGui:FindFirstChild("BulletTrailPanel") if o then o:Destroy() end end)
+local T = {
+    enabled = false,
+    style = "gradient",
+    lifetime = 1.0,
+    opacity = 100,
+    thickness = 0.12,
+    colorA = Color3.fromRGB(56, 189, 248),
+    colorB = Color3.fromRGB(232, 121, 249),
+    colorRatio = 50,
+    rp = RaycastParams.new(),
+    lastAmmo = nil,
+    lastItem = nil,
+    fx = nil,
+    lastShot = 0,
+}
+T.rp.FilterType = Enum.RaycastFilterType.Exclude
+T.rp.RespectCanCollide = false
 local FC
 pcall(function()
-local ps=lp:FindFirstChild("PlayerScripts")
-local ctrls=ps and ps:FindFirstChild("Controllers")
-local mod=ctrls and ctrls:FindFirstChild("FighterController")
-if mod then FC=require(mod)end
+    local ps = lp:FindFirstChild("PlayerScripts")
+    local ctrls = ps and ps:FindFirstChild("Controllers")
+    local mod = ctrls and ctrls:FindFirstChild("FighterController")
+    if mod then FC = require(mod) end
 end)
-local function lerpHue(h1,h2,t)
-local diff=(h2-h1)%1
-if diff>0.5 then diff=diff-1 end
-local h=(h1+diff*t)%1
-if h<0 then h=h+1 end
-return h
+local function lerpHue(h1, h2, t)
+    local diff = (h2 - h1) % 1
+    if diff > 0.5 then diff = diff - 1 end
+    local h = (h1 + diff * t) % 1
+    if h < 0 then h = h + 1 end
+    return h
 end
-local function lerpColorSmooth(a,b,t)
-t=math.clamp(t,0,1)
-local h1,s1,v1=a:ToHSV()
-local h2,s2,v2=b:ToHSV()
-return Color3.fromHSV(lerpHue(h1,h2,t),s1+(s2-s1)*t,v1+(v2-v1)*t)
+local function lerpColorSmooth(a, b, t)
+    t = math.clamp(t, 0, 1)
+    local h1, s1, v1 = a:ToHSV()
+    local h2, s2, v2 = b:ToHSV()
+    return Color3.fromHSV(lerpHue(h1, h2, t), s1 + (s2 - s1) * t, v1 + (v2 - v1) * t)
 end
 local function mixColor(t)
-t=math.clamp(t,0,1)
-local r=math.clamp(T.colorRatio/100,0.01,0.99)
-local k
-if t<=r then
-k=(t/r)*0.5
-else
-k=0.5+((t-r)/(1-r))*0.5
-end
-return lerpColorSmooth(T.colorA,T.colorB,k)
+    t = math.clamp(t, 0, 1)
+    local r = math.clamp(T.colorRatio / 100, 0.01, 0.99)
+    local k
+    if t <= r then
+        k = (t / r) * 0.5
+    else
+        k = 0.5 + ((t - r) / (1 - r)) * 0.5
+    end
+    return lerpColorSmooth(T.colorA, T.colorB, k)
 end
 local function perp(d)
-local u=Vector3.new(0,1,0)
-if math.abs(d:Dot(u))>0.99 then u=Vector3.new(1,0,0) end
-local right=d:Cross(u).Unit
-return d:Cross(right).Unit
+    local u = Vector3.new(0, 1, 0)
+    if math.abs(d:Dot(u)) > 0.99 then u = Vector3.new(1, 0, 0) end
+    local right = d:Cross(u).Unit
+    return d:Cross(right).Unit
 end
 local function fxRoot()
-if T.fx and T.fx.Parent then return T.fx end
-for _,v in ipairs(Workspace:GetChildren())do
-if v.Name=="_TrailPanelFX" then v:Destroy() end
-end
-local f=Instance.new("Folder")
-f.Name="_TrailPanelFX"
-f.Parent=Workspace
-T.fx=f
-return f
+    if T.fx and T.fx.Parent then return T.fx end
+    for _, v in ipairs(Workspace:GetChildren()) do
+        if v.Name == "_TrailPanelFX" then v:Destroy() end
+    end
+    local f = Instance.new("Folder")
+    f.Name = "_TrailPanelFX"
+    f.Parent = Workspace
+    T.fx = f
+    return f
 end
 local function makeFilter()
-local f={}
-if lp.Character then table.insert(f,lp.Character) end
-if T.fx and T.fx.Parent then table.insert(f,T.fx) end
-return f
+    local f = {}
+    if lp.Character then table.insert(f, lp.Character) end
+    if T.fx and T.fx.Parent then table.insert(f, T.fx) end
+    return f
 end
-local function beam(p0,p1,col,th,c)
-local l=(p1-p0).Magnitude
-if l<0.02 then return end
-local p=Instance.new("Part")
-p.Anchored=true
-p.CanCollide=false
-p.CanQuery=false
-p.CanTouch=false
-p.Material=Enum.Material.Neon
-p.Color=col
-p.Transparency=1-T.opacity/100
-p.Size=Vector3.new(th,th,l)
-p.CFrame=CFrame.lookAt((p0+p1)*0.5,p1)
-p.Parent=c
+local function beam(p0, p1, col, th, c)
+    local l = (p1 - p0).Magnitude
+    if l < 0.02 then return end
+    local p = Instance.new("Part")
+    p.Anchored = true
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.Material = Enum.Material.Neon
+    p.Color = col
+    p.Transparency = 1 - T.opacity / 100
+    p.Size = Vector3.new(th, th, l)
+    p.CFrame = CFrame.lookAt((p0 + p1) * 0.5, p1)
+    p.Parent = c
 end
-local function drawTrail(origin,hitPos)
-local style=T.style
-local dist=(hitPos-origin).Magnitude
-if dist<0.2 then return end
-local folder=Instance.new("Folder")
-folder.Parent=fxRoot()
-local segs=math.clamp(math.floor(dist/1.2),16,72)
-local sz=math.max(0.08,T.thickness*2.2)
-local segParts={}
-local idx=0
-local function addBeam(a,b,c,th,tm)
-local l=(b-a).Magnitude
-if l<0.02 then return end
-local p=Instance.new("Part")
-p.Anchored=true
-p.CanCollide=false
-p.CanQuery=false
-p.CanTouch=false
-p.Material=Enum.Material.Neon
-p.Color=c
-p.Transparency=1
-p.Size=Vector3.new(th,th,l)
-p.CFrame=CFrame.lookAt((a+b)*0.5,b)
-p.Parent=folder
-idx=idx+1
-segParts[idx]={part=p,t=tm}
+local function drawTrail(origin, hitPos)
+    local style = T.style
+    local dist = (hitPos - origin).Magnitude
+    if dist < 0.2 then return end
+    local folder = Instance.new("Folder")
+    folder.Parent = fxRoot()
+    local segs = math.clamp(math.floor(dist / 1.2), 16, 72)
+    local sz = math.max(0.08, T.thickness * 2.2)
+    local segParts = {}
+    local idx = 0
+    local function addBeam(a, b, c, th, tm)
+        local l = (b - a).Magnitude
+        if l < 0.02 then return end
+        local p = Instance.new("Part")
+        p.Anchored = true
+        p.CanCollide = false
+        p.CanQuery = false
+        p.CanTouch = false
+        p.Material = Enum.Material.Neon
+        p.Color = c
+        p.Transparency = 1
+        p.Size = Vector3.new(th, th, l)
+        p.CFrame = CFrame.lookAt((a + b) * 0.5, b)
+        p.Parent = folder
+        idx = idx + 1
+        segParts[idx] = {part = p, t = tm}
+    end
+    if style == "orb" then
+        local steps = math.clamp(math.floor(dist / 1.5), 12, 50)
+        for i = 1, steps do
+            local t = (i - 1) / math.max(steps - 1, 1)
+            local pos = origin:Lerp(hitPos, t)
+            local p = Instance.new("Part")
+            p.Shape = Enum.PartType.Ball
+            p.Anchored = true
+            p.CanCollide = false
+            p.CanQuery = false
+            p.CanTouch = false
+            p.Material = Enum.Material.Neon
+            p.Color = mixColor(t)
+            p.Transparency = 1
+            p.Size = Vector3.new(sz, sz, sz)
+            p.Position = pos
+            p.Parent = folder
+            idx = idx + 1
+            segParts[idx] = {part = p, t = t}
+        end
+    else
+        for i = 1, segs do
+            local t0 = (i - 1) / segs
+            local t1 = i / segs
+            local tm = (t0 + t1) * 0.5
+            local p0 = origin:Lerp(hitPos, t0)
+            local p1 = origin:Lerp(hitPos, t1)
+            local segLen = (p1 - p0).Magnitude
+            if segLen >= 0.02 then
+                local dir = (p1 - p0).Unit
+                local pp = perp(dir)
+                local col = mixColor(tm)
+                if style == "gradient" then
+                    addBeam(p0, p1, col, T.thickness, tm)
+                elseif style == "lightning" then
+                    local sub = math.clamp(math.floor(segLen / 1.5), 1, 4)
+                    local prev = p0
+                    local amp = math.clamp(segLen * 0.15, 0.04, 0.4)
+                    for k = 1, sub do
+                        local tt = k / sub
+                        local target = p0:Lerp(p1, tt)
+                        local cur = target + pp * ((math.random() * 2 - 1) * amp)
+                        addBeam(prev, cur, mixColor(t0 + (t1 - t0) * (k / sub)), T.thickness * 1.05, tm)
+                        prev = cur
+                    end
+                elseif style == "plasma" then
+                    local th = T.thickness * (0.65 + math.sin(tm * math.pi) * 1.25)
+                    addBeam(p0, p1, col, th, tm)
+                elseif style == "ribbon" then
+                    local w0 = pp * (math.sin(t0 * math.pi * 6) * 0.22)
+                    local w1 = pp * (math.sin(t1 * math.pi * 6) * 0.22)
+                    addBeam(p0 + w0, p1 + w1, col, T.thickness * 0.85, tm)
+                    addBeam(p0 - w0, p1 - w1, col, T.thickness * 0.85, tm)
+                elseif style == "dual" then
+                    local off = pp * 0.25
+                    addBeam(p0 + off, p1 + off, col, T.thickness * 0.85, tm)
+                    addBeam(p0 - off, p1 - off, col, T.thickness * 0.85, tm)
+                elseif style == "spiral" then
+                    local ang0 = t0 * math.pi * 6
+                    local ang1 = t1 * math.pi * 6
+                    local r0 = 0.25 * math.sin(t0 * math.pi)
+                    local r1 = 0.25 * math.sin(t1 * math.pi)
+                    local sp0 = p0 + pp * math.cos(ang0) * r0 + dir:Cross(pp) * math.sin(ang0) * r0
+                    local sp1 = p1 + pp * math.cos(ang1) * r1 + dir:Cross(pp) * math.sin(ang1) * r1
+                    addBeam(sp0, sp1, col, T.thickness * 0.8, tm)
+                elseif style == "rainbow" then
+                    local h1 = T.colorA:ToHSV()
+                    local h2 = T.colorB:ToHSV()
+                    local hh = lerpHue(h1, h2, tm)
+                    addBeam(p0, p1, Color3.fromHSV(hh, 1, 1), T.thickness, tm)
+                else
+                    addBeam(p0, p1, col, T.thickness, tm)
+                end
+            end
+        end
+    end
+    local baseOp = 1 - T.opacity / 100
+    local flightTime = math.max(T.lifetime * 0.35, 0.08)
+    local tailLen = 0.45
+    local start = tick()
+    task.spawn(function()
+        while folder.Parent do
+            local elapsed = tick() - start
+            local headT = math.clamp(elapsed / flightTime, 0, 1)
+            local tailT = math.clamp(headT - tailLen, 0, 1)
+            for _, sp in ipairs(segParts) do
+                local p = sp.part
+                if not p.Parent then continue end
+                if headT >= 1 and tailT >= 1 then
+                    p.Transparency = 1
+                elseif sp.t > headT then
+                    p.Transparency = 1
+                elseif sp.t < tailT then
+                    local k = (tailT - sp.t) / math.max(tailLen, 0.01)
+                    p.Transparency = math.clamp(baseOp + k * (1 - baseOp), 0, 1)
+                else
+                    p.Transparency = baseOp
+                end
+            end
+            if headT >= 1 and tailT >= 1 then break end
+            RunService.Heartbeat:Wait()
+        end
+        local fadeStart = tick()
+        local fadeDur = 0.15
+        while tick() - fadeStart < fadeDur and folder.Parent do
+            local k = (tick() - fadeStart) / fadeDur
+            for _, sp in ipairs(segParts) do
+                local p = sp.part
+                if p.Parent then p.Transparency = math.clamp(baseOp + k * (1 - baseOp), 0, 1) end
+            end
+            RunService.Heartbeat:Wait()
+        end
+        if folder.Parent then folder:Destroy() end
+    end)
 end
-if style=="orb" then
-local steps=math.clamp(math.floor(dist/1.5),12,50)
-for i=1,steps do
-local t=(i-1)/math.max(steps-1,1)
-local pos=origin:Lerp(hitPos,t)
-local p=Instance.new("Part")
-p.Shape=Enum.PartType.Ball
-p.Anchored=true
-p.CanCollide=false
-p.CanQuery=false
-p.CanTouch=false
-p.Material=Enum.Material.Neon
-p.Color=mixColor(t)
-p.Transparency=1
-p.Size=Vector3.new(sz,sz,sz)
-p.Position=pos
-p.Parent=folder
-idx=idx+1
-segParts[idx]={part=p,t=t}
-end
-else
-for i=1,segs do
-local t0=(i-1)/segs
-local t1=i/segs
-local tm=(t0+t1)*0.5
-local p0=origin:Lerp(hitPos,t0)
-local p1=origin:Lerp(hitPos,t1)
-local segLen=(p1-p0).Magnitude
-if segLen>=0.02 then
-local dir=(p1-p0).Unit
-local pp=perp(dir)
-local col=mixColor(tm)
-if style=="gradient" then
-addBeam(p0,p1,col,T.thickness,tm)
-elseif style=="lightning" then
-local sub=math.clamp(math.floor(segLen/1.5),1,4)
-local prev=p0
-local amp=math.clamp(segLen*0.15,0.04,0.4)
-for k=1,sub do
-local tt=k/sub
-local target=p0:Lerp(p1,tt)
-local cur=target+pp*((math.random()*2-1)*amp)
-addBeam(prev,cur,mixColor(t0+(t1-t0)*(k/sub)),T.thickness*1.05,tm)
-prev=cur
-end
-elseif style=="plasma" then
-local th=T.thickness*(0.65+math.sin(tm*math.pi)*1.25)
-addBeam(p0,p1,col,th,tm)
-elseif style=="ribbon" then
-local w0=pp*(math.sin(t0*math.pi*6)*0.22)
-local w1=pp*(math.sin(t1*math.pi*6)*0.22)
-addBeam(p0+w0,p1+w1,col,T.thickness*0.85,tm)
-addBeam(p0-w0,p1-w1,col,T.thickness*0.85,tm)
-elseif style=="dual" then
-local off=pp*0.25
-addBeam(p0+off,p1+off,col,T.thickness*0.85,tm)
-addBeam(p0-off,p1-off,col,T.thickness*0.85,tm)
-elseif style=="spiral" then
-local ang0=t0*math.pi*6
-local ang1=t1*math.pi*6
-local r0=0.25*math.sin(t0*math.pi)
-local r1=0.25*math.sin(t1*math.pi)
-local sp0=p0+pp*math.cos(ang0)*r0+dir:Cross(pp)*math.sin(ang0)*r0
-local sp1=p1+pp*math.cos(ang1)*r1+dir:Cross(pp)*math.sin(ang1)*r1
-addBeam(sp0,sp1,col,T.thickness*0.8,tm)
-elseif style=="rainbow" then
-local h1=T.colorA:ToHSV()
-local h2=T.colorB:ToHSV()
-local hh=lerpHue(h1,h2,tm)
-addBeam(p0,p1,Color3.fromHSV(hh,1,1),T.thickness,tm)
-else
-addBeam(p0,p1,col,T.thickness,tm)
-end
-end
-end
-end
-local baseOp=1-T.opacity/100
-local flightTime=math.max(T.lifetime*0.35,0.08)
-local tailLen=0.45
-local start=tick()
-task.spawn(function()
-while folder.Parent do
-local elapsed=tick()-start
-local headT=math.clamp(elapsed/flightTime,0,1)
-local tailT=math.clamp(headT-tailLen,0,1)
-for _,sp in ipairs(segParts)do
-local p=sp.part
-if not p.Parent then continue end
-if headT>=1 and tailT>=1 then
-p.Transparency=1
-elseif sp.t>headT then
-p.Transparency=1
-elseif sp.t<tailT then
-local k=(tailT-sp.t)/math.max(tailLen,0.01)
-p.Transparency=math.clamp(baseOp+k*(1-baseOp),0,1)
-else
-p.Transparency=baseOp
-end
-end
-if headT>=1 and tailT>=1 then break end
-RunService.Heartbeat:Wait()
-end
-local fadeStart=tick()
-local fadeDur=0.15
-while tick()-fadeStart<fadeDur and folder.Parent do
-local k=(tick()-fadeStart)/fadeDur
-for _,sp in ipairs(segParts)do
-local p=sp.part
-if p.Parent then p.Transparency=math.clamp(baseOp+k*(1-baseOp),0,1) end
-end
-RunService.Heartbeat:Wait()
-end
-if folder.Parent then folder:Destroy() end
-end)
-end
-local function findMuzzle(ch,cam)
-local muzzle=nil
-local function scan(container)
-if not container or muzzle then return end
-for _,d in ipairs(container:GetDescendants())do
-if d:IsA("Attachment") or d:IsA("BasePart") then
-local n=d.Name:lower()
-if n:find("muzzle") or n:find("barrel") or n:find("firepoint") or n:find("guntip") or n:find("槍口") then
-muzzle=d.Position
-return
-end
-end
-end
-end
-scan(ch)
-if not muzzle and cam then
-for _,c in ipairs(cam:GetChildren())do
-if c:IsA("Model") then scan(c) end
-end
-end
-if not muzzle then
-local head=ch:FindFirstChild("Head")
-local root=ch:FindFirstChild("HumanoidRootPart")
-if head then
-muzzle=head.Position+head.CFrame.LookVector*1.5
-elseif root then
-muzzle=root.Position+Vector3.new(0,1.5,0)+root.CFrame.LookVector*1.5
-end
-end
-return muzzle
+local function findMuzzle(ch, cam)
+    local muzzle = nil
+    local function scan(container)
+        if not container or muzzle then return end
+        for _, d in ipairs(container:GetDescendants()) do
+            if d:IsA("Attachment") or d:IsA("BasePart") then
+                local n = d.Name:lower()
+                if n:find("muzzle") or n:find("barrel") or n:find("firepoint") or n:find("guntip") or n:find("槍口") then
+                    muzzle = d.Position
+                    return
+                end
+            end
+        end
+    end
+    scan(ch)
+    if not muzzle and cam then
+        for _, c in ipairs(cam:GetChildren()) do
+            if c:IsA("Model") then scan(c) end
+        end
+    end
+    if not muzzle then
+        local head = ch:FindFirstChild("Head")
+        local root = ch:FindFirstChild("HumanoidRootPart")
+        if head then
+            muzzle = head.Position + head.CFrame.LookVector * 1.5
+        elseif root then
+            muzzle = root.Position + Vector3.new(0, 1.5, 0) + root.CFrame.LookVector * 1.5
+        end
+    end
+    return muzzle
 end
 local function doShot()
-if not T.enabled then return end
-local now=tick()
-if now-T.lastShot<0.04 then return end
-T.lastShot=now
-local ch=lp.Character
-local cam=Workspace.CurrentCamera
-if not ch or not cam then return end
-local muzzle=findMuzzle(ch,cam)
-if not muzzle then return end
-local vp=cam.ViewportSize
-local ray=cam:ViewportPointToRay(vp.X/2,vp.Y/2)
-T.rp.FilterDescendantsInstances=makeFilter()
-local res=Workspace:Raycast(ray.Origin,ray.Direction*2000,T.rp)
-local hitPos=res and res.Position or (ray.Origin+ray.Direction*2000)
-if (hitPos-muzzle).Magnitude<0.3 then return end
-drawTrail(muzzle,hitPos)
+    if not T.enabled then return end
+    local now = tick()
+    if now - T.lastShot < 0.04 then return end
+    T.lastShot = now
+    local ch = lp.Character
+    local cam = Workspace.CurrentCamera
+    if not ch or not cam then return end
+    local muzzle = findMuzzle(ch, cam)
+    if not muzzle then return end
+    local vp = cam.ViewportSize
+    local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
+    T.rp.FilterDescendantsInstances = makeFilter()
+    local res = Workspace:Raycast(ray.Origin, ray.Direction * 2000, T.rp)
+    local hitPos = res and res.Position or (ray.Origin + ray.Direction * 2000)
+    if (hitPos - muzzle).Magnitude < 0.3 then return end
+    drawTrail(muzzle, hitPos)
 end
-local bus=getgenv().__trailBus or{}
-getgenv().__trailBus=bus
-bus.fn=doShot
 pcall(function()
-if not bus.hooked and hookmetamethod and checkcaller and getnamecallmethod then
-local old
-old=hookmetamethod(game,"__namecall",function(self,...)
-if bus.fn and not checkcaller() and getnamecallmethod()=="FireServer" and typeof(self)=="Instance" then
-local n=self.Name:lower()
-if n:find("useitem") or n:find("attack") or n:find("shoot") or n:find("fire") then
-task.defer(bus.fn)
-end
-end
-return old(self,...)
+    if hookmetamethod and checkcaller and getnamecallmethod then
+        local old
+        old = hookmetamethod(game, "__namecall", function(self, ...)
+            if not checkcaller() and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" then
+                local n = self.Name:lower()
+                if n:find("useitem") or n:find("attack") or n:find("shoot") or n:find("fire") then
+                    task.defer(doShot)
+                end
+            end
+            return old(self, ...)
+        end)
+    end
 end)
-bus.hooked=true
-end
+RunService.Heartbeat:Connect(function()
+    if not T.enabled then return end
+    if not FC then return end
+    local okLF, lf = pcall(function() return FC.LocalFighter end)
+    if not okLF or not lf then return end
+    local okItem, item = pcall(function() return lf.EquippedItem end)
+    if not okItem or not item then return end
+    if item ~= T.lastItem then
+        T.lastItem = item
+        T.lastAmmo = nil
+    end
+    local okAmmo, ammo = pcall(function() return item:Get("Ammo") end)
+    if not okAmmo then
+        okAmmo, ammo = pcall(function() return item.Data and item.Data.Ammo end)
+    end
+    if okAmmo and type(ammo) == "number" then
+        if T.lastAmmo and ammo < T.lastAmmo then
+            doShot()
+        end
+        T.lastAmmo = ammo
+    end
 end)
-local conns={}
-table.insert(conns,RunService.Heartbeat:Connect(function()
-if not T.enabled then return end
-if not FC then return end
-local okLF,lf=pcall(function()return FC.LocalFighter end)
-if not okLF or not lf then return end
-local okItem,item=pcall(function()return lf.EquippedItem end)
-if not okItem or not item then return end
-if item~=T.lastItem then
-T.lastItem=item
-T.lastAmmo=nil
-end
-local okAmmo,ammo=pcall(function()return item:Get("Ammo")end)
-if not okAmmo then
-okAmmo,ammo=pcall(function()return item.Data and item.Data.Ammo end)
-end
-if okAmmo and type(ammo)=="number" then
-if T.lastAmmo and ammo<T.lastAmmo then
-doShot()
-end
-T.lastAmmo=ammo
-end
-end))
-local hookedTools={}
+local hookedTools = {}
 local function hookTool(tool)
-if hookedTools[tool]then return end
-hookedTools[tool]=true
-table.insert(conns,tool.Activated:Connect(function()
-if T.enabled then doShot() end
-end))
+    if hookedTools[tool] then return end
+    hookedTools[tool] = true
+    tool.Activated:Connect(function()
+        if T.enabled then doShot() end
+    end)
 end
 local function scanChar(ch)
-if not ch then return end
-for _,v in ipairs(ch:GetChildren())do
-if v:IsA("Tool") then hookTool(v) end
-end
-table.insert(conns,ch.ChildAdded:Connect(function(v)
-if v:IsA("Tool") then hookTool(v) end
-end))
+    if not ch then return end
+    for _, v in ipairs(ch:GetChildren()) do
+        if v:IsA("Tool") then hookTool(v) end
+    end
+    ch.ChildAdded:Connect(function(v)
+        if v:IsA("Tool") then hookTool(v) end
+    end)
 end
 if lp.Character then scanChar(lp.Character) end
-table.insert(conns,lp.CharacterAdded:Connect(scanChar))
-getgenv().__trailCleanup=function()
-for _,c in ipairs(conns)do c:Disconnect()end
-table.clear(conns)
+lp.CharacterAdded:Connect(scanChar)
+local W = Color3.new(1, 1, 1)
+local BK = Color3.new(0, 0, 0)
+local ELc = Color3.fromRGB(34, 34, 34)
+local GR = Color3.fromRGB(150, 150, 150)
+local gui = Instance.new("ScreenGui")
+gui.Name = "BulletTrailPanel"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 2147483647
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+if not pcall(function() gui.Parent = CoreGui end) then gui.Parent = PlayerGui end
+local function N(c, p, par)
+    local o = Instance.new(c)
+    for k, v in pairs(p) do o[k] = v end
+    o.Parent = par
+    return o
 end
-if getgenv().BulletTrailDestroy then pcall(getgenv().BulletTrailDestroy)end
-local L=newLayout()
-local refs={}
-local STYLES={{"gradient","漸變光束"},{"lightning","閃電"},{"plasma","電漿"},{"ribbon","波浪絲帶"},{"orb","能量球串"},{"spiral","螺旋光束"},{"dual","雙光束"},{"rainbow","彩虹過渡"}}
-local function sl(text,key,mn,mx,step)
-slider(page,text,L,function()return mn,mx end,step,function()return T[key]end,function(v)T[key]=v end,refs)
+local function rc(o, r) N("UICorner", {CornerRadius = UDim.new(0, r)}, o) end
+local function stroke(o, col, tr, th)
+    N("UIStroke", {
+        Color = col or GR,
+        Thickness = th or 1,
+        Transparency = tr or 0.5,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, o)
 end
-checkRow(page,"彈道顯示",L,function()return T.enabled end,function(v)T.enabled=v end,refs)
-colorRow(page,"起始顏色",L,function()return T.colorA end,function(c)T.colorA=c end,refs)
-colorRow(page,"結束顏色",L,function()return T.colorB end,function(c)T.colorB=c end,refs)
-sl("起始顏色比例 %","colorRatio",0,100,1)
-local styleBtn
+local holder = N("Frame", {
+    Size = UDim2.fromOffset(236, 304),
+    Position = UDim2.fromOffset(30, 120),
+    BackgroundColor3 = Color3.fromRGB(20, 20, 20),
+    BorderSizePixel = 0,
+    Active = true,
+    ZIndex = 2,
+}, gui)
+rc(holder, 8)
+stroke(holder, GR, 0.35, 1.2)
+local titleBar = N("Frame", {
+    Size = UDim2.new(1, 0, 0, 26),
+    BackgroundColor3 = Color3.fromRGB(28, 28, 28),
+    BorderSizePixel = 0,
+    Active = true,
+    ZIndex = 3,
+}, holder)
+rc(titleBar, 8)
+N("TextLabel", {
+    Size = UDim2.new(1, -32, 1, 0),
+    Position = UDim2.fromOffset(10, 0),
+    BackgroundTransparency = 1,
+    Text = "彈道顯示",
+    TextColor3 = W,
+    TextSize = 12,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 4,
+}, titleBar)
+local closeBtn = N("TextButton", {
+    Size = UDim2.fromOffset(20, 18),
+    Position = UDim2.new(1, -24, 0.5, -9),
+    BackgroundColor3 = ELc,
+    Text = "X",
+    TextColor3 = W,
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+    AutoButtonColor = false,
+    BorderSizePixel = 0,
+    ZIndex = 5,
+}, titleBar)
+rc(closeBtn, 4)
+stroke(closeBtn, GR, 0.5, 1)
+local toggleRow = N("Frame", {
+    Size = UDim2.new(1, -16, 0, 24),
+    Position = UDim2.fromOffset(8, 32),
+    BackgroundTransparency = 1,
+    ZIndex = 4,
+}, holder)
+local toggleBox = N("TextButton", {
+    Size = UDim2.fromOffset(16, 16),
+    Position = UDim2.new(0, 2, 0.5, -8),
+    BackgroundColor3 = ELc,
+    Text = "",
+    AutoButtonColor = false,
+    BorderSizePixel = 0,
+    ZIndex = 5,
+}, toggleRow)
+rc(toggleBox, 4)
+stroke(toggleBox, GR, 0.5, 1)
+N("TextLabel", {
+    Size = UDim2.new(1, -26, 1, 0),
+    Position = UDim2.new(0, 24, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "彈道顯示",
+    TextColor3 = W,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 5,
+}, toggleRow)
+local function makeColorRow(yPos, labelText, initColor)
+    local row = N("Frame", {
+        Size = UDim2.new(1, -16, 0, 24),
+        Position = UDim2.fromOffset(8, yPos),
+        BackgroundTransparency = 1,
+        ZIndex = 4,
+    }, holder)
+    local btn = N("TextButton", {
+        Size = UDim2.new(1, -72, 1, 0),
+        BackgroundColor3 = ELc,
+        Text = "",
+        AutoButtonColor = false,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, row)
+    rc(btn, 4)
+    stroke(btn, GR, 0.5, 1)
+    local sw = N("Frame", {
+        Size = UDim2.fromOffset(16, 16),
+        Position = UDim2.fromOffset(4, 4),
+        BackgroundColor3 = initColor,
+        BorderSizePixel = 0,
+        ZIndex = 6,
+    }, btn)
+    rc(sw, 3)
+    stroke(sw, W, 0.2, 1)
+    local txt = N("TextLabel", {
+        Size = UDim2.new(1, -24, 1, 0),
+        Position = UDim2.fromOffset(24, 0),
+        BackgroundTransparency = 1,
+        Text = labelText,
+        TextColor3 = W,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 6,
+    }, btn)
+    local ratioBox = N("Frame", {
+        Size = UDim2.fromOffset(64, 24),
+        Position = UDim2.new(1, -64, 0.5, -12),
+        BackgroundColor3 = Color3.fromRGB(26, 26, 26),
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, row)
+    rc(ratioBox, 4)
+    stroke(ratioBox, GR, 0.5, 1)
+    local ratioTxt = N("TextBox", {
+        Size = UDim2.new(1, -16, 1, 0),
+        Position = UDim2.fromOffset(2, 0),
+        BackgroundTransparency = 1,
+        Text = "50%",
+        TextColor3 = W,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        ClearTextOnFocus = false,
+        ZIndex = 6,
+    }, ratioBox)
+    N("TextLabel", {
+        Size = UDim2.fromOffset(12, 1),
+        Position = UDim2.new(1, -14, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "%",
+        TextColor3 = GR,
+        TextSize = 10,
+        Font = Enum.Font.GothamBold,
+        ZIndex = 6,
+    }, ratioBox)
+    return row, btn, sw, txt, ratioTxt
+end
+local startRow, startBtn, startSw, startTxt, ratioATxt = makeColorRow(60, "起始顏色", T.colorA)
+local endRow, endBtn, endSw, endTxt, ratioBTxt = makeColorRow(88, "結束顏色", T.colorB)
+local styleBtn = N("TextButton", {
+    Size = UDim2.new(1, -16, 0, 24),
+    Position = UDim2.fromOffset(8, 116),
+    BackgroundColor3 = ELc,
+    Text = "樣式：漸變光束",
+    TextColor3 = W,
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+    AutoButtonColor = false,
+    BorderSizePixel = 0,
+    ZIndex = 4,
+}, holder)
+rc(styleBtn, 4)
+stroke(styleBtn, GR, 0.5, 1)
+N("TextLabel", {
+    Size = UDim2.new(1, -16, 0, 14),
+    Position = UDim2.fromOffset(10, 144),
+    BackgroundTransparency = 1,
+    Text = "線粗細",
+    TextColor3 = W,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 4,
+}, holder)
+local function makeSlider(yPos, mn, mx, iv, st, dc, suf, fn)
+    local holderRow = N("Frame", {
+        Size = UDim2.new(1, -16, 0, 28),
+        Position = UDim2.fromOffset(8, yPos),
+        BackgroundTransparency = 1,
+        ZIndex = 4,
+    }, holder)
+    local vb = N("TextBox", {
+        Size = UDim2.fromOffset(50, 16),
+        Position = UDim2.new(1, -52, 0, 0),
+        BackgroundColor3 = ELc,
+        TextColor3 = W,
+        TextSize = 11,
+        ClearTextOnFocus = true,
+        Font = Enum.Font.GothamBold,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, holderRow)
+    rc(vb, 4)
+    stroke(vb, GR, 0.5, 1)
+    local tr = N("Frame", {
+        Size = UDim2.new(1, -4, 0, 6),
+        Position = UDim2.fromOffset(2, 19),
+        BackgroundColor3 = ELc,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, holderRow)
+    rc(tr, 3)
+    stroke(tr, GR, 0.6, 1)
+    local fl = N("Frame", {
+        Size = UDim2.new(0, 0, 1, 0),
+        BackgroundColor3 = W,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, tr)
+    rc(fl, 3)
+    local kn = N("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        BackgroundColor3 = W,
+        BorderSizePixel = 0,
+        ZIndex = 6,
+    }, tr)
+    rc(kn, 6)
+    stroke(kn, GR, 0.2, 1.5)
+    local cur = iv
+    local function show(v)
+        cur = v
+        local r = math.clamp((v - mn) / (mx - mn), 0, 1)
+        fl.Size = UDim2.new(r, 0, 1, 0)
+        kn.Position = UDim2.new(r, 0, 0.5, 0)
+        vb.Text = string.format("%." .. dc .. "f", v) .. (suf or "")
+    end
+    local function set(v)
+        v = math.clamp(math.floor(v / st + 0.5) * st, mn, mx)
+        show(v)
+        fn(v)
+    end
+    show(iv)
+    vb.FocusLost:Connect(function()
+        local n = tonumber((vb.Text:gsub("[^%d%.]", "")))
+        if n then set(n) else show(cur) end
+    end)
+    local dr = false
+    tr.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            dr = true
+            local p = math.clamp((i.Position.X - tr.AbsolutePosition.X) / math.max(tr.AbsoluteSize.X, 1), 0, 1)
+            set(mn + (mx - mn) * p)
+        end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dr and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            local p = math.clamp((i.Position.X - tr.AbsolutePosition.X) / math.max(tr.AbsoluteSize.X, 1), 0, 1)
+            set(mn + (mx - mn) * p)
+        end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dr = false
+        end
+    end)
+    return {set = show}
+end
+makeSlider(160, 0.04, 0.6, 0.12, 0.02, 2, "", function(v) T.thickness = v end)
+N("TextLabel", {
+    Size = UDim2.new(1, -16, 0, 14),
+    Position = UDim2.fromOffset(10, 194),
+    BackgroundTransparency = 1,
+    Text = "透明度 %",
+    TextColor3 = W,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 4,
+}, holder)
+makeSlider(210, 5, 100, 100, 5, 0, "%", function(v) T.opacity = v end)
+N("TextLabel", {
+    Size = UDim2.new(1, -16, 0, 14),
+    Position = UDim2.fromOffset(10, 244),
+    BackgroundTransparency = 1,
+    Text = "顯示時間 (秒)",
+    TextColor3 = W,
+    TextSize = 11,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 4,
+}, holder)
+makeSlider(260, 0.2, 5, 1.0, 0.1, 1, "s", function(v) T.lifetime = v end)
+local function setRatio(v)
+    v = math.clamp(math.floor(v + 0.5), 0, 100)
+    T.colorRatio = v
+    ratioATxt.Text = v .. "%"
+    ratioBTxt.Text = (100 - v) .. "%"
+end
+ratioATxt.FocusLost:Connect(function()
+    local n = tonumber((ratioATxt.Text:gsub("[^%d%.]", "")))
+    if n then setRatio(n) else setRatio(T.colorRatio) end
+end)
+ratioBTxt.FocusLost:Connect(function()
+    local n = tonumber((ratioBTxt.Text:gsub("[^%d%.]", "")))
+    if n then setRatio(100 - n) else setRatio(T.colorRatio) end
+end)
+local STYLES = {
+    {"gradient", "漸變光束"},
+    {"lightning", "閃電"},
+    {"plasma", "電漿"},
+    {"ribbon", "波浪絲帶"},
+    {"orb", "能量球串"},
+    {"spiral", "螺旋光束"},
+    {"dual", "雙光束"},
+    {"rainbow", "彩虹過渡"},
+}
 local function styleName()
-for _,s in ipairs(STYLES)do if s[1]==T.style then return s[2]end end
-return T.style
+    for _, s in ipairs(STYLES) do
+        if s[1] == T.style then return s[2] end
+    end
+    return T.style
 end
-local function refreshStyleBtn()styleBtn.Text="樣式："..styleName()end
-styleBtn=makeButton(page,"樣式："..styleName(),L,function()
-if g:FindFirstChild("TrailStyleList")then g.TrailStyleList:Destroy()return end
-local pos=styleBtn.AbsolutePosition
-local lf=u("Frame",{Name="TrailStyleList",Size=UDim2.fromOffset(180,#STYLES*26+8),Position=UDim2.fromOffset(pos.X,pos.Y+styleBtn.AbsoluteSize.Y+2),BackgroundColor3=Color3.fromRGB(20,20,20),BorderSizePixel=0,ZIndex=POPZ},g)
-rc(lf,8)
-st(lf,GR,1,0.3)
-for i,st_ in ipairs(STYLES)do
-local r=u("TextButton",{Size=UDim2.new(1,-8,0,24),Position=UDim2.fromOffset(4,4+(i-1)*26),BackgroundColor3=st_[1]==T.style and W or ELc,Text=st_[2],TextColor3=st_[1]==T.style and BK or W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+1},lf)
-rc(r,4)
-st(r,GR,1,0.5)
-r.MouseButton1Click:Connect(function()
-T.style=st_[1]
-refreshStyleBtn()
-lf:Destroy()
+local function closePopups()
+    for _, n in ipairs({"ColorPicker", "StyleList"}) do
+        local o = gui:FindFirstChild(n)
+        if o then o:Destroy() end
+    end
+end
+local function openPicker(title, init, onPick)
+    closePopups()
+    local pk = N("Frame", {
+        Name = "ColorPicker",
+        Size = UDim2.fromOffset(230, 300),
+        Position = UDim2.fromOffset(270, 100),
+        BackgroundColor3 = Color3.fromRGB(20, 20, 20),
+        BorderSizePixel = 0,
+        Active = true,
+        ZIndex = 100,
+    }, gui)
+    rc(pk, 10)
+    stroke(pk, GR, 0.3, 1.2)
+    N("TextLabel", {
+        Size = UDim2.new(1, -44, 0, 24),
+        Position = UDim2.fromOffset(10, 4),
+        BackgroundTransparency = 1,
+        Text = title,
+        TextColor3 = W,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 101,
+    }, pk)
+    local x = N("TextButton", {
+        Size = UDim2.fromOffset(24, 22),
+        Position = UDim2.new(1, -30, 0, 4),
+        BackgroundColor3 = ELc,
+        Text = "X",
+        TextColor3 = W,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        AutoButtonColor = false,
+        BorderSizePixel = 0,
+        ZIndex = 120,
+    }, pk)
+    rc(x, 4)
+    stroke(x, GR, 0.5, 1)
+    x.MouseButton1Click:Connect(function() pk:Destroy() end)
+    local h, s, v = init:ToHSV()
+    local RS = 196
+    local ring = N("Frame", {
+        Size = UDim2.fromOffset(RS, RS),
+        Position = UDim2.fromOffset(17, 34),
+        BackgroundTransparency = 1,
+        Active = true,
+        ZIndex = 102,
+    }, pk)
+    local th = 16
+    local rad = RS / 2 - th / 2
+    local cen = Vector2.new(RS / 2, RS / 2)
+    for i = 0, 71 do
+        local a = i / 72 * math.pi * 2
+        local sg = N("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Size = UDim2.fromOffset(th + 2, th + 2),
+            Position = UDim2.fromOffset(cen.X + math.cos(a) * rad, cen.Y + math.sin(a) * rad),
+            BackgroundColor3 = Color3.fromHSV(i / 72, 1, 1),
+            BorderSizePixel = 0,
+            ZIndex = 103,
+        }, ring)
+        rc(sg, th)
+    end
+    local rd = N("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(14, 14),
+        BackgroundColor3 = W,
+        BorderSizePixel = 0,
+        ZIndex = 112,
+    }, ring)
+    rc(rd, 7)
+    stroke(rd, BK, 0, 1.5)
+    local SZ = 100
+    local sv = N("Frame", {
+        Size = UDim2.fromOffset(SZ, SZ),
+        Position = UDim2.fromOffset(48, 48),
+        BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+        BorderSizePixel = 0,
+        Active = true,
+        ZIndex = 106,
+    }, ring)
+    local wh = N("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = W, BorderSizePixel = 0, ZIndex = 107}, sv)
+    N("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, wh)
+    local bk = N("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = BK, BorderSizePixel = 0, ZIndex = 108}, sv)
+    N("UIGradient", {
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(1, 0),
+        }),
+    }, bk)
+    local sd = N("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.fromOffset(12, 12),
+        BackgroundTransparency = 1,
+        ZIndex = 113,
+    }, sv)
+    rc(sd, 6)
+    stroke(sd, W, 0, 2)
+    local pv = N("Frame", {
+        Size = UDim2.new(1, -20, 0, 22),
+        Position = UDim2.new(0, 10, 1, -30),
+        BackgroundColor3 = init,
+        BorderSizePixel = 0,
+        ZIndex = 102,
+    }, pk)
+    rc(pv, 5)
+    stroke(pv, GR, 0.4, 1)
+    local function upd()
+        local c = Color3.fromHSV(h, s, v)
+        sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+        sd.Position = UDim2.fromScale(s, 1 - v)
+        local a = h * math.pi * 2
+        rd.Position = UDim2.fromOffset(cen.X + math.cos(a) * rad, cen.Y + math.sin(a) * rad)
+        rd.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+        pv.BackgroundColor3 = c
+        onPick(c)
+    end
+    upd()
+    local mode = nil
+    local function isP(i) return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 end
+    local function isM(i) return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement end
+    local function hand(i)
+        if mode == "sv" then
+            s = math.clamp((i.Position.X - sv.AbsolutePosition.X) / SZ, 0, 1)
+            v = 1 - math.clamp((i.Position.Y - sv.AbsolutePosition.Y) / SZ, 0, 1)
+        elseif mode == "ring" then
+            local rel = Vector2.new(i.Position.X, i.Position.Y) - ring.AbsolutePosition - cen
+            local a = math.atan2(rel.Y, rel.X)
+            if a < 0 then a += math.pi * 2 end
+            h = a / (math.pi * 2)
+        else return end
+        upd()
+    end
+    sv.InputBegan:Connect(function(i) if isP(i) then mode = "sv" hand(i) end end)
+    ring.InputBegan:Connect(function(i) if isP(i) and mode == nil then mode = "ring" hand(i) end end)
+    local c1 = UIS.InputChanged:Connect(function(i) if mode and isM(i) then hand(i) end end)
+    local c2 = UIS.InputEnded:Connect(function(i) if isP(i) then mode = nil end end)
+    pk.Destroying:Connect(function() c1:Disconnect() c2:Disconnect() end)
+end
+local function refreshUI()
+    if T.enabled then
+        toggleBox.BackgroundColor3 = W
+        toggleBox.Text = "✓"
+        toggleBox.TextColor3 = BK
+        toggleBox.TextSize = 11
+        toggleBox.Font = Enum.Font.GothamBold
+    else
+        toggleBox.BackgroundColor3 = ELc
+        toggleBox.Text = ""
+    end
+    startSw.BackgroundColor3 = T.colorA
+    endSw.BackgroundColor3 = T.colorB
+    ratioATxt.Text = T.colorRatio .. "%"
+    ratioBTxt.Text = (100 - T.colorRatio) .. "%"
+    styleBtn.Text = "樣式：" .. styleName()
+end
+toggleBox.MouseButton1Click:Connect(function()
+    T.enabled = not T.enabled
+    refreshUI()
 end)
-end
+startBtn.MouseButton1Click:Connect(function()
+    openPicker("起始顏色", T.colorA, function(c)
+        T.colorA = c
+        refreshUI()
+    end)
 end)
-sl("線粗細","thickness",0.04,0.6,0.02)
-sl("透明度 %","opacity",5,100,5)
-sl("顯示時間 (秒)","lifetime",0.2,5,0.1)
-local function serVal(v)
-if typeof(v)=="Color3"then return{_c=true,R=v.R,G=v.G,B=v.B}end
-if type(v)=="table"then
-local t={}
-for k,v2 in pairs(v)do t[k]=serVal(v2)end
-return t
-end
-return v
-end
-local function desVal(v)
-if type(v)=="table"then
-if v._c then return Color3.new(v.R,v.G,v.B)end
-local t={}
-for k,v2 in pairs(v)do t[k]=desVal(v2)end
-return t
-end
-return v
-end
-getgenv().__trailSer=function()
-return{enabled=T.enabled,style=T.style,lifetime=T.lifetime,opacity=T.opacity,thickness=T.thickness,colorA=serVal(T.colorA),colorB=serVal(T.colorB),colorRatio=T.colorRatio}
-end
-getgenv().__trailApply=function(st)
-if type(st)~="table"then return end
-T.enabled=st.enabled==true
-T.style=st.style or "gradient"
-T.lifetime=tonumber(st.lifetime)or 1.0
-T.opacity=tonumber(st.opacity)or 100
-T.thickness=tonumber(st.thickness)or 0.12
-T.colorA=st.colorA and desVal(st.colorA)or Color3.fromRGB(56,189,248)
-T.colorB=st.colorB and desVal(st.colorB)or Color3.fromRGB(232,121,249)
-T.colorRatio=tonumber(st.colorRatio)or 50
-for _,f in ipairs(refs)do pcall(f)end
-refreshStyleBtn()
-end
-getgenv().__trailReset=function()
-T.enabled=false
-T.style="gradient"
-T.lifetime=1.0
-T.opacity=100
-T.thickness=0.12
-T.colorA=Color3.fromRGB(56,189,248)
-T.colorB=Color3.fromRGB(232,121,249)
-T.colorRatio=50
-for _,f in ipairs(refs)do pcall(f)end
-refreshStyleBtn()
-end
-table.insert(onClose,function()
-T.enabled=false
-bus.fn=nil
-getgenv().__trailCleanup()
-if T.fx then T.fx:Destroy()end
+endBtn.MouseButton1Click:Connect(function()
+    openPicker("結束顏色", T.colorB, function(c)
+        T.colorB = c
+        refreshUI()
+    end)
 end)
+styleBtn.MouseButton1Click:Connect(function()
+    if gui:FindFirstChild("StyleList") then
+        closePopups()
+        return
+    end
+    closePopups()
+    local l = N("Frame", {
+        Name = "StyleList",
+        Size = UDim2.fromOffset(180, #STYLES * 26 + 8),
+        Position = UDim2.fromOffset(270, 100),
+        BackgroundColor3 = Color3.fromRGB(20, 20, 20),
+        BorderSizePixel = 0,
+        ZIndex = 100,
+    }, gui)
+    rc(l, 8)
+    stroke(l, GR, 0.3, 1.2)
+    for i, st in ipairs(STYLES) do
+        local r = N("TextButton", {
+            Size = UDim2.new(1, -8, 0, 24),
+            Position = UDim2.fromOffset(4, 4 + (i - 1) * 26),
+            BackgroundColor3 = st[1] == T.style and W or ELc,
+            Text = st[2],
+            TextColor3 = st[1] == T.style and BK or W,
+            TextSize = 11,
+            Font = Enum.Font.GothamBold,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            ZIndex = 101,
+        }, l)
+        rc(r, 4)
+        stroke(r, GR, 0.5, 1)
+        r.MouseButton1Click:Connect(function()
+            T.style = st[1]
+            l:Destroy()
+            refreshUI()
+        end)
+    end
+end)
+local function clearActiveTrails()
+    if T.fx and T.fx.Parent then
+        for _, v in ipairs(T.fx:GetChildren()) do
+            if v:IsA("Folder") then v:Destroy() end
+        end
+    end
 end
+local function cleanupAll()
+    T.enabled = false
+    closePopups()
+    clearActiveTrails()
+    if T.fx then pcall(function() T.fx:Destroy() end) end
+    T.fx = nil
+    pcall(function() gui:Destroy() end)
+    getgenv().BulletTrailStart = nil
+    getgenv().BulletTrailStop = nil
+    getgenv().BulletTrailDestroy = nil
+end
+closeBtn.MouseButton1Click:Connect(cleanupAll)
+local dragging, moved = false, false
+local dragStart, startPos
+local holdToken = nil
+titleBar.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        moved = false
+        dragStart = i.Position
+        startPos = holder.Position
+        if holdToken then pcall(function() task.cancel(holdToken) end) end
+        holdToken = task.delay(1, function()
+            if dragging and not moved then cleanupAll() end
+        end)
+    end
+end)
+UIS.InputChanged:Connect(function(i)
+    if not dragging then return end
+    if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+    local d = i.Position - dragStart
+    if d.Magnitude < 6 then return end
+    moved = true
+    holder.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+end)
+UIS.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+        moved = false
+        if holdToken then
+            pcall(function() task.cancel(holdToken) end)
+            holdToken = nil
+        end
+    end
+end)
+gui.Destroying:Connect(function()
+    T.enabled = false
+    clearActiveTrails()
+end)
+getgenv().BulletTrailStart = function()
+    T.enabled = true
+    refreshUI()
+end
+getgenv().BulletTrailStop = function()
+    T.enabled = false
+    clearActiveTrails()
+    refreshUI()
+end
+getgenv().BulletTrailDestroy = cleanupAll
+refreshUI()
+end
+-- ============================================================
+-- 動作播放器
+-- ============================================================
 local function buildDance(page)
 local Players=game:GetService("Players")
 local RunService=game:GetService("RunService")
