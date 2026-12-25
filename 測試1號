@@ -1600,6 +1600,12 @@ f.Parent=Workspace
 T.fx=f
 return f
 end
+local function makeFilter()
+local f = {}
+if lp.Character then table.insert(f, lp.Character) end
+if T.fx and T.fx.Parent then table.insert(f, T.fx) end
+return f
+end
 local function beam(p0,p1,col,th,c)
 local l=(p1-p0).Magnitude
 if l<0.02 then return end
@@ -1712,46 +1718,58 @@ end
 if folder.Parent then folder:Destroy() end
 end)
 end
-local function findMuzzle(ch,cam)
-local head=ch:FindFirstChild("Head")
-if head and(head.Position-cam.CFrame.Position).Magnitude>3 then
-return head.Position+cam.CFrame.LookVector*2
-end
-return cam.CFrame:PointToWorldSpace(Vector3.new(T.offX,T.offY,-2.5))
-end
-local function aimPoint(cam,cf)
-local vp=cam.ViewportSize
-local ray=cam:ViewportPointToRay(vp.X/2,vp.Y/2)
-local origin,aim=ray.Origin,ray.Direction
-if cf then origin,aim=cf.Position,cf.LookVector end
-local dir=aim*500
-local ignore={cam}
-if lp.Character then table.insert(ignore,lp.Character)end
-if T.fx then table.insert(ignore,T.fx)end
-local vms=Workspace:FindFirstChild("ViewModels")
-if vms then table.insert(ignore,vms)end
-for _=1,8 do
-T.rp.FilterDescendantsInstances=ignore
-local res=Workspace:Raycast(origin,dir,T.rp)
-if not res then break end
-if res.Instance.Transparency<0.95 and(res.Position-origin).Magnitude>6 then return res.Position end
-table.insert(ignore,res.Instance)
-end
-return origin+dir
+local function findMuzzle(ch, cam)
+    local muzzle = nil
+    local function scan(container)
+        if not container or muzzle then return end
+        for _, d in ipairs(container:GetDescendants()) do
+            if d:IsA("Attachment") or d:IsA("BasePart") then
+                local n = d.Name:lower()
+                if n:find("muzzle") or n:find("barrel") or n:find("firepoint") or n:find("guntip") or n:find("槍口") then
+                    muzzle = d.Position
+                    return
+                end
+            end
+        end
+    end
+    scan(ch)
+    if not muzzle and cam then
+        for _, c in ipairs(cam:GetChildren()) do
+            if c:IsA("Model") then scan(c) end
+        end
+    end
+    if not muzzle then
+        local head = ch:FindFirstChild("Head")
+        local root = ch:FindFirstChild("HumanoidRootPart")
+        if head then
+            muzzle = head.Position + head.CFrame.LookVector * 1.5
+        elseif root then
+            muzzle = root.Position + Vector3.new(0, 1.5, 0) + root.CFrame.LookVector * 1.5
+        end
+    end
+    return muzzle
 end
 local function doShot()
-if not T.enabled then return end
-local now=tick()
-if now-T.lastShot<0.06 then return end
-local ch=lp.Character
-local cam=Workspace.CurrentCamera
-if not ch or not cam then return end
-local muzzle=findMuzzle(ch,cam)
-local hitPos=aimPoint(cam)
-local look=cam.CFrame.LookVector
-if(hitPos-muzzle):Dot(look)<1 then return end
-T.lastShot=now
-drawTrail(muzzle,hitPos)
+    if not T.enabled then return end
+    local now = tick()
+    if now - T.lastShot < 0.04 then return end
+    T.lastShot = now
+
+    local ch = lp.Character
+    local cam = Workspace.CurrentCamera
+    if not ch or not cam then return end
+
+    local muzzle = findMuzzle(ch, cam)
+    if not muzzle then return end
+
+    local vp = cam.ViewportSize
+    local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
+    T.rp.FilterDescendantsInstances = makeFilter()
+    local res = Workspace:Raycast(ray.Origin, ray.Direction * 2000, T.rp)
+    local hitPos = res and res.Position or (ray.Origin + ray.Direction * 2000)
+
+    if (hitPos - muzzle).Magnitude < 0.3 then return end
+    drawTrail(muzzle, hitPos)
 end
 local ammoWorks=false
 local function otherShot()
