@@ -19,23 +19,6 @@ local W,BK=Color3.new(1,1,1),Color3.new(0,0,0)
 local BG,BG2,HB=Color3.fromRGB(10,10,10),Color3.fromRGB(16,16,16),Color3.fromRGB(20,20,20)
 local ELc,GR,GLOW=Color3.fromRGB(34,34,34),Color3.fromRGB(150,150,150),Color3.fromRGB(200,200,200)
 local onClose={}
-local SetControlsRemote
-pcall(function()
-SetControlsRemote=ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Replication"):WaitForChild("Fighter"):WaitForChild("SetControls",10)
-end)
-local function detectDevice()
-if U.VREnabled then return "VR" end
-if U.TouchEnabled and not U.KeyboardEnabled then return "Touch" end
-if U.GamepadEnabled and not U.KeyboardEnabled and not U.TouchEnabled then return "Gamepad" end
-if U.TouchEnabled then return "Touch" end
-if U.GamepadEnabled then return "Gamepad" end
-return "MouseKeyboard"
-end
-local function spoofDevice(d)
-if not SetControlsRemote then return end
-pcall(function()SetControlsRemote:FireServer(d)end)
-end
-Settings.DeviceType=detectDevice()
 Settings.NameSpoof=false
 Settings.YourName="himyoubaba"
 Settings.EnemyName="机器人"
@@ -170,7 +153,8 @@ end
 end)
 u("TextLabel",{Size=UDim2.new(1,-120,1,-2),Position=UDim2.fromOffset(30,0),BackgroundTransparency=1,Text="himyoubaba",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBlack,TextXAlignment=Enum.TextXAlignment.Left},h)
 local lk,mv=false,false
-bt("🔓",ELc,UDim2.fromOffset(20,20),UDim2.new(1,-92,.5,-10),h,function(b)lk=not lk b.Text=lk and"🔒"or"🔓"end)
+local lkBtn
+lkBtn=bt("🔓",ELc,UDim2.fromOffset(20,20),UDim2.new(1,-92,.5,-10),h,function(b)lk=not lk b.Text=lk and"🔒"or"🔓"end)
 local hdb=bt("👁",ELc,UDim2.fromOffset(20,20),UDim2.new(1,-70,.5,-10),h)
 bt("—",ELc,UDim2.fromOffset(20,20),UDim2.new(1,-48,.5,-10),h,function()setMenu(false)end)
 bt("X",ELc,UDim2.fromOffset(20,20),UDim2.new(1,-26,.5,-10),h,function()for _,f in ipairs(onClose)do pcall(f)end g:Destroy()end)
@@ -185,7 +169,9 @@ local picker
 local function closePicker()
 if picker then picker:Destroy()picker=nil end
 end
+local curTab=1
 local function sw(k)
+curTab=k
 closePicker()
 for i=1,NP do
 pgs[i].Visible=i==k
@@ -341,7 +327,8 @@ table.insert(refs,upd)
 end
 local hasFS=type(writefile)=="function"and type(readfile)=="function"and type(isfile)=="function"
 local allRefreshers={}
-local repeatOn=false
+local repeatOn=true
+local ready=false
 local savedState=nil
 local function snapshotAll()
 local d={}
@@ -350,26 +337,39 @@ if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
 if getgenv().__trailSer then d._trail=getgenv().__trailSer() end
 if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
 if getgenv().__soundSer then d._sound=getgenv().__soundSer() end
+d._tab=curTab
+d._lock=lk
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
 end
+local lastJson=""
 local function saveNow()
-if not hasFS then return end
-savedState=snapshotAll()
-pcall(function()writefile(FILE,HttpService:JSONEncode({state=savedState,auto=repeatOn}))end)
+if not hasFS or not ready then return false end
+local ok,err=pcall(function()
+local state=repeatOn and snapshotAll()or savedState
+local json=HttpService:JSONEncode({state=state,auto=repeatOn})
+if json~=lastJson then
+writefile(FILE,json)
+lastJson=json
+savedState=state
+end
+end)
+if not ok then warn("[陰陽] 儲存失敗: "..tostring(err))end
+return ok
 end
 local function applySnapshot(d)
 if type(d)~="table"then return end
 for k,v in pairs(d)do
-if k~="_ui"and k~="_cross"and k~="_trail"and k~="_dance"and k~="_sound"then Settings[k]=v end
+if k:sub(1,1)~="_"and k~="DeviceType"then Settings[k]=v end
 end
-if Settings.DeviceType then pcall(spoofDevice,Settings.DeviceType) end
 pcall(applySpoof)
 for _,fn in pairs(allRefreshers)do pcall(fn)end
 if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cross) end
 if d._trail and getgenv().__trailApply then pcall(getgenv().__trailApply,d._trail) end
 if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._dance) end
 if d._sound and getgenv().__soundApply then pcall(getgenv().__soundApply,d._sound) end
+if type(d._tab)=="number"and pgs[d._tab]then sw(d._tab)end
+if type(d._lock)=="boolean"then lk=d._lock lkBtn.Text=lk and"🔒"or"🔓"end
 local q=d._ui
 if type(q)=="table"and type(q.x)=="number"then
 local vs=Workspace.CurrentCamera.ViewportSize
@@ -394,22 +394,19 @@ end
 end
 end)
 end
+table.insert(onClose,function()saveNow()end)
 do
 local p=pgs[11]
 local L=newLayout()
 label(p,"── 自動儲存 ──",L)
 checkRow(p,"重複儲存",L,function()return repeatOn end,function(v)
+if not hasFS then repeatOn=v ts("無檔案權限")return end
+if not v then saveNow()end
 repeatOn=v
-if hasFS then
-saveNow()
-ts(v and"已儲存當前設置(自動)"or"已停止自動儲存")
-else
-ts("無檔案權限")
-end
+if saveNow()then ts(v and"已儲存當前設置(自動)"or"已停止自動儲存")else ts("儲存失敗")end
 end,allRefreshers)
 makeButton(p,"重置設置",L,function()
 for k in pairs(Settings) do Settings[k]=nil end
-Settings.DeviceType=detectDevice()
 Settings.NameSpoof=false
 Settings.YourName="himyoubaba"
 Settings.EnemyName="机器人"
@@ -422,12 +419,13 @@ if getgenv().__trailReset then pcall(getgenv().__trailReset) end
 if getgenv().__danceReset then pcall(getgenv().__danceReset) end
 if getgenv().__soundReset then pcall(getgenv().__soundReset) end
 savedState=nil
-repeatOn=false
+repeatOn=true
+lastJson=""
 if hasFS and isfile(FILE) then pcall(function()delfile(FILE)end) end
 for _,fn in pairs(allRefreshers) do pcall(fn) end
 ts("已重置所有設置")
 end)
-u("TextLabel",{Size=UDim2.new(1,-6,0,40),BackgroundTransparency=1,Text="開啟重複儲存後\n每次變更都會自動保存",TextColor3=GR,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=L()},p)
+u("TextLabel",{Size=UDim2.new(1,-6,0,40),BackgroundTransparency=1,Text="開啟時每次變更自動保存\n關閉後保留最後一次存檔",TextColor3=GR,TextSize=10,Font=Enum.Font.Gotham,TextWrapped=true,LayoutOrder=L()},p)
 end
 do
 local p=pgs[1]
@@ -463,7 +461,7 @@ local x=math.clamp(p.X.Offset+d.X,0,math.max(0,vs.X-38))
 local y=math.clamp(p.Y.Offset+d.Y,0,math.max(0,vs.Y-30))
 ob.Position=UDim2.fromOffset(x,y)
 m.Position=UDim2.fromOffset(x+38,y)
-end,function()if mv and repeatOn then saveNow()end end)
+end)
 end)
 end
 dg(ob)dg(h)
@@ -505,31 +503,6 @@ local b=makeButton(page,text,L,cb)
 table.insert(strokes,b:FindFirstChildOfClass("UIStroke"))
 return b
 end
-label(page,"── 裝置偽裝 ──",L)
-local devices={"Touch","MouseKeyboard","Gamepad","VR"}
-local deviceLabels={"行動裝置","電腦","遊戲手把","VR"}
-local devRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
-n("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder},devRow)
-local devBtns={}
-local function refreshDev()
-for i,b in ipairs(devBtns) do
-local sel=Settings.DeviceType==devices[i]
-b.BackgroundColor3=sel and W or ELc
-b.TextColor3=sel and BK or W
-end
-end
-for i,d in ipairs(devices) do
-local b=bt(deviceLabels[i],ELc,UDim2.new(1/#devices,-3,1,0),nil,devRow,function()
-Settings.DeviceType=d
-spoofDevice(d)
-refreshDev()
-end)
-b.LayoutOrder=i
-b.TextSize=10
-table.insert(devBtns,b)
-end
-refreshDev()
-table.insert(allRefreshers,refreshDev)
 label(page,"── 自製偽裝 ──",L)
 checkRow(page,"啟用名字偽裝",L,function()return Settings.NameSpoof end,function(v)Settings.NameSpoof=v end,refs)
 local yourNameBox=makeInput(page,"你的名字",L)
@@ -558,9 +531,9 @@ Settings.WinStreakValue=math.clamp(math.floor(n),0,9999)
 winValBox.Text=tostring(Settings.WinStreakValue)
 end)
 table.insert(allRefreshers,function()winValBox.Text=tostring(Settings.WinStreakValue) end)
+table.insert(allRefreshers,function()for _,f in ipairs(refs)do f()end end)
 end
 local function buildSound(page)
-local FEATURE_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E9%9F%B3%E6%95%88"
 local Snd={
 HitNotifs=false,
 NotifDuration=3,
@@ -585,34 +558,6 @@ local Sounds={
 }
 local CustomSounds={}
 local HiddenSounds={}
-local featureLoaded=false
-local function loadFeature()
-if featureLoaded then return true end
-local ok,err=pcall(function()
-loadstring(game:HttpGet(FEATURE_URL))()
-end)
-if not ok then
-warn("[SoundSwitch] 功能加載失敗: "..tostring(err))
-return false
-end
-featureLoaded=true
-if getgenv().SoundPanelSettings then
-for k,v in pairs(getgenv().SoundPanelSettings) do
-if Snd[k]~=nil then Snd[k]=v end
-end
-end
-if getgenv().SoundCustomSounds then CustomSounds=getgenv().SoundCustomSounds end
-if getgenv().SoundHiddenSounds then HiddenSounds=getgenv().SoundHiddenSounds end
-return true
-end
-local function syncToFeature(key)
-if not featureLoaded then return end
-local fs=getgenv().SoundPanelSettings
-if fs then fs[key]=Snd[key] end
-if key=="MuteAllSound" and getgenv().SoundToggleMuteAll then
-getgenv().SoundToggleMuteAll(Snd[key])
-end
-end
 local L=newLayout()
 local refs={}
 local function refreshAll()for _,f in ipairs(refs)do pcall(f)end end
@@ -626,20 +571,13 @@ local function upd()box.BackgroundColor3=Snd[key]and W or ELc box.Text=Snd[key]a
 upd()
 table.insert(refs,upd)
 box.Activated:Connect(function()
-if not Snd[key]then
-if not loadFeature()then return end
-Snd[key]=true
-else
-Snd[key]=false
-end
-syncToFeature(key)
+Snd[key]=not Snd[key]
 upd()
 end)
 end
 local function sndSlider(text,key,mn,mx,step,suf)
 slider(page,text,L,function()return mn,mx end,step or 1,function()return Snd[key]end,function(v)
 Snd[key]=v
-syncToFeature(key)
 end,refs)
 end
 local function sndInput(text,key,onlyNum)
@@ -652,7 +590,6 @@ box.Text=tostring(Snd[key])
 else
 Snd[key]=box.Text
 end
-syncToFeature(key)
 end)
 table.insert(refs,function()
 if box:IsFocused()then return end
@@ -681,7 +618,6 @@ local sel=u("TextButton",{Size=UDim2.new(1,-24,1,0),BackgroundColor3=(Snd[key]==
 rc(sel,4)
 sel.MouseButton1Click:Connect(function()
 Snd[key]=name
-syncToFeature(key)
 btn.Text=text.."："..tostring(Snd[key])
 lf:Destroy()
 end)
@@ -691,8 +627,6 @@ del.MouseButton1Click:Connect(function()
 HiddenSounds[name]=true
 if Snd.SelectedHitSound==name then Snd.SelectedHitSound="锈病爆头"end
 if Snd.SelectedKillSound==name then Snd.SelectedKillSound="锈病爆头"end
-syncToFeature("SelectedHitSound")
-syncToFeature("SelectedKillSound")
 if key=="SelectedHitSound"then btn.Text=text.."："..tostring(Snd[key])end
 lf:Destroy()
 end)
@@ -714,15 +648,12 @@ sndSlider("擊殺音效音量","KillSoundVolume",0,200,1,"%")
 sndInput("音效名稱","SoundName",false)
 sndInput("音效ID","SoundID",true)
 makeButton(page,"創建音效",L,function()
-if not loadFeature()then return end
 local name=Snd.SoundName
 local id=tonumber(Snd.SoundID)
 if not name or name==""then ts("請輸入音效名稱")return end
 if not id then ts("音效ID只能是數字")return end
 CustomSounds[name]="rbxassetid://"..tostring(id)
 HiddenSounds[name]=nil
-if getgenv().SoundCustomSounds then getgenv().SoundCustomSounds[name]=CustomSounds[name]end
-if getgenv().SoundEnsurePool then getgenv().SoundEnsurePool("rbxassetid://"..tostring(id))end
 ts("已創建音效："..name)
 end)
 sndToggle("一鍵靜音遊戲聲音","MuteAllSound")
@@ -747,19 +678,10 @@ end
 if type(st._custom)=="table"then
 CustomSounds={}
 for k,v in pairs(st._custom)do CustomSounds[k]=v end
-if getgenv().SoundCustomSounds then
-for k,v in pairs(CustomSounds)do getgenv().SoundCustomSounds[k]=v end
-end
 end
 if type(st._hidden)=="table"then
 HiddenSounds={}
 for k,v in pairs(st._hidden)do HiddenSounds[k]=v end
-if getgenv().SoundHiddenSounds then
-for k,v in pairs(HiddenSounds)do getgenv().SoundHiddenSounds[k]=v end
-end
-end
-if featureLoaded then
-for k,v in pairs(Snd)do syncToFeature(k)end
 end
 refreshAll()
 end
@@ -779,14 +701,8 @@ MuteAllSound=false,
 })do Snd[k]=v end
 CustomSounds={}
 HiddenSounds={}
-if featureLoaded then
-for k,v in pairs(Snd)do syncToFeature(k)end
-end
 refreshAll()
 end
-table.insert(onClose,function()
-featureLoaded=false
-end)
 end
 local function buildCross(page)
 local Players=game:GetService("Players")
@@ -1345,9 +1261,12 @@ end
 end
 local function refreshAll()for _,f in ipairs(refs)do f()end end
 table.insert(refreshAllFns,refreshAll)
-getgenv().__crossSer=function()return serializeState(S)end
+getgenv().__crossSer=function()local out=serializeState(S)out._live=liveAutoApply return out end
 getgenv().__crossApply=function(st)
-if type(st)=="table"then applyStateToS(deserializeState(st))end
+if type(st)=="table"then
+if type(st._live)=="boolean"then liveAutoApply=st._live end
+applyStateToS(deserializeState(st))
+end
 end
 label(page,"── 上下限 ──",L)
 local minRow=u("Frame",{Size=UDim2.new(1,-6,0,24),BackgroundTransparency=1,LayoutOrder=L()},page)
@@ -1594,12 +1513,6 @@ f.Parent=Workspace
 T.fx=f
 return f
 end
-local function makeFilter()
-local f={}
-if lp.Character then table.insert(f,lp.Character) end
-if T.fx and T.fx.Parent then table.insert(f,T.fx) end
-return f
-end
 local function beam(p0,p1,col,th,c)
 local l=(p1-p0).Magnitude
 if l<0.02 then return end
@@ -1611,6 +1524,7 @@ p.CFrame=CFrame.lookAt((p0+p1)*0.5,p1)
 p.Parent=c
 end
 local function drawTrail(origin,hitPos)
+local prev=origin
 local style=T.style
 local dist=(hitPos-origin).Magnitude
 if dist<0.2 then return end
@@ -1655,12 +1569,12 @@ if style=="gradient" then
 beam(p0,p1,col,T.thickness,folder)
 elseif style=="lightning" then
 local sub=math.clamp(math.floor(segLen/1.5),1,4)
-local prev=p0
 local amp=math.clamp(segLen*0.15,0.04,0.4)
 for k=1,sub do
 local tt=k/sub
 local target=p0:Lerp(p1,tt)
-local cur=target+pp*((math.random()*2-1)*amp)
+local cur=target
+if not(i==segs and k==sub)then cur=target+pp*((math.random()*2-1)*amp)end
 beam(prev,cur,segmentColor(t0+(t1-t0)*(k/sub)),T.thickness*1.05,folder)
 prev=cur
 end
@@ -1710,110 +1624,130 @@ end
 if folder.Parent then folder:Destroy() end
 end)
 end
+local MUZZLE_NAMES={"muzzle","barrel","firepoint","guntip","槍口"}
 local function findMuzzle(ch,cam)
-local muzzle=nil
 local function scan(container)
-if not container or muzzle then return end
 for _,d in ipairs(container:GetDescendants())do
-if d:IsA("Attachment") or d:IsA("BasePart") then
-local n=d.Name:lower()
-if n:find("muzzle") or n:find("barrel") or n:find("firepoint") or n:find("guntip") or n:find("槍口") then
-muzzle=d.Position
-return
+local pos
+if d:IsA("Attachment")then pos=d.WorldPosition elseif d:IsA("BasePart")then pos=d.Position end
+if pos then
+local nm=d.Name:lower()
+for _,key in ipairs(MUZZLE_NAMES)do
+local rel=cam.CFrame:PointToObjectSpace(pos)
+if nm:find(key,1,true)and rel.Z<0 and rel.Magnitude<25 then return pos end
 end
 end
 end
 end
-scan(ch)
-if not muzzle and cam then
 for _,c in ipairs(cam:GetChildren())do
-if c:IsA("Model") then scan(c) end
+if c:IsA("Model")then
+local p=scan(c)
+if p then return p end
 end
 end
-if not muzzle then
+local p=scan(ch)
+if p then return p end
 local head=ch:FindFirstChild("Head")
-local root=ch:FindFirstChild("HumanoidRootPart")
-if head then
-muzzle=head.Position+head.CFrame.LookVector*1.5
-elseif root then
-muzzle=root.Position+Vector3.new(0,1.5,0)+root.CFrame.LookVector*1.5
+if head and(head.Position-cam.CFrame.Position).Magnitude>3 then
+return head.Position+cam.CFrame.LookVector*2
 end
+return cam.CFrame:PointToWorldSpace(Vector3.new(0.7,-0.6,-2.5))
 end
-return muzzle
+local function aimPoint(cam)
+local vp=cam.ViewportSize
+local ray=cam:ViewportPointToRay(vp.X/2,vp.Y/2)
+local dir=ray.Direction*500
+local ignore={cam}
+if lp.Character then table.insert(ignore,lp.Character)end
+if T.fx then table.insert(ignore,T.fx)end
+for _=1,8 do
+T.rp.FilterDescendantsInstances=ignore
+local res=Workspace:Raycast(ray.Origin,dir,T.rp)
+if not res then break end
+if res.Instance.Transparency<0.95 then return res.Position end
+table.insert(ignore,res.Instance)
+end
+return ray.Origin+dir
 end
 local function doShot()
 if not T.enabled then return end
 local now=tick()
-if now-T.lastShot<0.04 then return end
-T.lastShot=now
+if now-T.lastShot<0.06 then return end
 local ch=lp.Character
 local cam=Workspace.CurrentCamera
 if not ch or not cam then return end
 local muzzle=findMuzzle(ch,cam)
-if not muzzle then return end
-local vp=cam.ViewportSize
-local ray=cam:ViewportPointToRay(vp.X/2,vp.Y/2)
-T.rp.FilterDescendantsInstances=makeFilter()
-local res=Workspace:Raycast(ray.Origin,ray.Direction*2000,T.rp)
-local hitPos=res and res.Position or (ray.Origin+ray.Direction*2000)
-if (hitPos-muzzle).Magnitude<0.3 then return end
+local hitPos=aimPoint(cam)
+local look=cam.CFrame.LookVector
+if(hitPos-muzzle):Dot(look)<1 then return end
+T.lastShot=now
 drawTrail(muzzle,hitPos)
 end
+local ammoWorks=false
+local function otherShot()
+if not ammoWorks then doShot()end
+end
+local bus=getgenv().__trailBus or{}
+getgenv().__trailBus=bus
+bus.fn=otherShot
 pcall(function()
-if hookmetamethod and checkcaller and getnamecallmethod then
+if not bus.hooked and hookmetamethod and checkcaller and getnamecallmethod then
 local old
 old=hookmetamethod(game,"__namecall",function(self,...)
-if not checkcaller() and getnamecallmethod()=="FireServer" and typeof(self)=="Instance" then
-local n=self.Name:lower()
-if n:find("useitem") or n:find("attack") or n:find("shoot") or n:find("fire") then
-task.defer(doShot)
+if bus.fn and not checkcaller()and getnamecallmethod()=="FireServer"and typeof(self)=="Instance"then
+local nm=self.Name:lower()
+if nm:find("useitem")or nm:find("attack")or nm:find("shoot")or nm:find("fire")then
+task.defer(bus.fn)
 end
 end
 return old(self,...)
 end)
+bus.hooked=true
 end
 end)
-RunService.Heartbeat:Connect(function()
-if not T.enabled then return end
+if getgenv().__trailCleanup then pcall(getgenv().__trailCleanup)end
+local conns={}
+table.insert(conns,RunService.Heartbeat:Connect(function()
 if not FC then return end
-local okLF,lf=pcall(function()return FC.LocalFighter end)
-if not okLF or not lf then return end
-local okItem,item=pcall(function()return lf.EquippedItem end)
-if not okItem or not item then return end
+local ok,item,ammo=pcall(function()
+local it=FC.LocalFighter.EquippedItem
+if not it then return nil,nil end
+local okA,a=pcall(function()return it:Get("Ammo")end)
+if not okA or type(a)~="number"then a=it.Data and it.Data.Ammo end
+return it,a
+end)
+if not ok or not item then T.lastItem=nil return end
 if item~=T.lastItem then
 T.lastItem=item
 T.lastAmmo=nil
 end
-local okAmmo,ammo=pcall(function()return item:Get("Ammo") end)
-if not okAmmo then
-okAmmo,ammo=pcall(function()return item.Data and item.Data.Ammo end)
-end
-if okAmmo and type(ammo)=="number" then
-if T.lastAmmo and ammo<T.lastAmmo then
-doShot()
-end
+if type(ammo)=="number"then
+ammoWorks=true
+if T.lastAmmo and ammo<T.lastAmmo then doShot()end
 T.lastAmmo=ammo
 end
-end)
+end))
 local hookedTools={}
 local function hookTool(tool)
-if hookedTools[tool] then return end
+if hookedTools[tool]then return end
 hookedTools[tool]=true
-tool.Activated:Connect(function()
-if T.enabled then doShot() end
-end)
+table.insert(conns,tool.Activated:Connect(otherShot))
 end
 local function scanChar(ch)
 if not ch then return end
 for _,v in ipairs(ch:GetChildren())do
-if v:IsA("Tool") then hookTool(v) end
+if v:IsA("Tool")then hookTool(v)end
 end
-ch.ChildAdded:Connect(function(v)
-if v:IsA("Tool") then hookTool(v) end
-end)
+table.insert(conns,ch.ChildAdded:Connect(function(v)
+if v:IsA("Tool")then hookTool(v)end
+end))
 end
-if lp.Character then scanChar(lp.Character) end
-lp.CharacterAdded:Connect(scanChar)
+if lp.Character then scanChar(lp.Character)end
+table.insert(conns,lp.CharacterAdded:Connect(scanChar))
+getgenv().__trailCleanup=function()
+for _,c in ipairs(conns)do c:Disconnect()end
+table.clear(conns)
+end
 local L=newLayout()
 local refs={}
 local STYLES={{"gradient","漸變光束"},{"lightning","閃電"},{"plasma","電漿"},{"ribbon","波浪絲帶"},{"orb","能量球串"},{"spiral","螺旋光束"},{"dual","雙光束"},{"rainbow","彩虹過渡"}}
@@ -1901,6 +1835,8 @@ refreshStyleBtn()
 end
 table.insert(onClose,function()
 T.enabled=false
+bus.fn=nil
+getgenv().__trailCleanup()
 if T.fx then T.fx:Destroy()end
 end)
 end
@@ -2109,18 +2045,25 @@ idBox.Text=""
 ts("已創建動作")
 end)
 getgenv().__danceGet=function()
-return{playing=Dance.playing,speed=Dance.speed,selected=Dance.selected}
+return{playing=Dance.playing,speed=Dance.speed,selected=Dance.selected,list=dances}
 end
 getgenv().__danceApply=function(st)
 if type(st)~="table"then return end
+if type(st.list)=="table"then
+local list={}
+for _,v in ipairs(st.list)do
+if type(v)=="table"and type(v.name)=="string"and type(v.id)=="string"then table.insert(list,{name=v.name,id=v.id})end
+end
+dances=list
+end
 if type(st.selected)=="number"and dances[st.selected]then Dance.selected=st.selected end
 if type(st.speed)=="number"then
 Dance.speed=st.speed
 if Dance.track then pcall(function()Dance.track:AdjustSpeed(Dance.speed)end)end
 end
-refreshAll()
 if st.playing==true and not Dance.playing then play()
 elseif st.playing==false and Dance.playing then stop()end
+refreshAll()
 end
 getgenv().__danceReset=function()
 stop()
@@ -2135,33 +2078,20 @@ refreshAll()
 end
 table.insert(onClose,function()stop()end)
 end
-pcall(buildSpoof,pgs[7])
-pcall(buildSound,pgs[6])
-pcall(buildDance,pgs[8])
-pcall(buildCross,pgs[10])
-pcall(buildTrail,pgs[9])
+for _,v in ipairs({{buildSpoof,7,"偽裝"},{buildSound,6,"音效"},{buildDance,8,"動作"},{buildCross,10,"準心"},{buildTrail,9,"彈道"}})do
+local ok,err=pcall(v[1],pgs[v[2]])
+if not ok then warn("[陰陽] "..v[3].."分頁建立失敗: "..tostring(err))end
+end
 task.spawn(function()
-if repeatOn and savedState then
 task.wait(0.5)
-applySnapshot(savedState)
-ts("已恢復上次設置")
+if savedState then
+local ok,err=pcall(applySnapshot,savedState)
+if ok then ts("已恢復上次設置")else warn("[陰陽] 讀檔失敗: "..tostring(err))end
 end
-end)
-task.spawn(function()
-local lastHash=""
+ready=true
 while g.Parent do
-task.wait(1)
-if repeatOn and hasFS then
-local ok,s=pcall(snapshotAll)
-if ok then
-local ok2,h=pcall(HttpService.JSONEncode,HttpService,s)
-if ok2 and h~=lastHash then
-lastHash=h
-savedState=s
-pcall(function()writefile(FILE,HttpService:JSONEncode({state=s,auto=repeatOn}))end)
-end
-end
-end
+if repeatOn then saveNow()end
+task.wait(0.5)
 end
 end)
 warn("[7X] UI ready")
