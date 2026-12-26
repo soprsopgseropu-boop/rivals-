@@ -558,6 +558,18 @@ local CustomSounds={}
 local HiddenSounds={}
 local featureLoaded=false
 local loading=false
+local function pickFallback()
+for _,name in ipairs({"锈病爆头","CS爆头","我的世界","堡垒之夜","放屁"}) do
+if not HiddenSounds[name] then return name end
+end
+for name in pairs(Sounds) do
+if not HiddenSounds[name] then return name end
+end
+for name in pairs(CustomSounds) do
+if not HiddenSounds[name] then return name end
+end
+return "锈病爆头"
+end
 local function loadFeature()
 while loading do task.wait()end
 if featureLoaded then return true end
@@ -574,11 +586,15 @@ end
 featureLoaded=true
 loading=false
 local fs=getgenv().SoundPanelSettings
-if fs then for k,v in pairs(Snd)do fs[k]=v end end
+if fs then
+for k,v in pairs(fs) do
+if Snd[k]~=nil then Snd[k]=v end
+end
+end
 local rcu=getgenv().SoundCustomSounds
-if rcu then for k,v in pairs(CustomSounds)do rcu[k]=v end CustomSounds=rcu end
+if rcu then CustomSounds=rcu end
 local rhd=getgenv().SoundHiddenSounds
-if rhd then for k,v in pairs(HiddenSounds)do rhd[k]=v end HiddenSounds=rhd end
+if rhd then HiddenSounds=rhd end
 if getgenv().SoundEnsurePool then for _,v in pairs(CustomSounds)do getgenv().SoundEnsurePool(v)end end
 if Snd.MuteAllSound and getgenv().SoundToggleMuteAll then getgenv().SoundToggleMuteAll(true)end
 return true
@@ -640,6 +656,7 @@ end
 local function sndDropdown(text,key)
 local btn
 btn=makeButton(page,text.."："..tostring(Snd[key]),L,function()
+if not loadFeature()then return end
 if g:FindFirstChild("SndDrop_"..key)then g["SndDrop_"..key]:Destroy()return end
 local list={}
 for k in pairs(Sounds)do
@@ -671,8 +688,8 @@ local del=u("TextButton",{Size=UDim2.fromOffset(20,20),Position=UDim2.new(1,-22,
 rc(del,4)
 del.MouseButton1Click:Connect(function()
 HiddenSounds[name]=true
-if Snd.SelectedHitSound==name then Snd.SelectedHitSound="锈病爆头"end
-if Snd.SelectedKillSound==name then Snd.SelectedKillSound="锈病爆头"end
+if Snd.SelectedHitSound==name then Snd.SelectedHitSound=pickFallback() end
+if Snd.SelectedKillSound==name then Snd.SelectedKillSound=pickFallback() end
 syncToFeature("SelectedHitSound")
 syncToFeature("SelectedKillSound")
 if key=="SelectedHitSound"then btn.Text=text.."："..tostring(Snd[key])end
