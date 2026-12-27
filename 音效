@@ -326,6 +326,7 @@ local function bindHitModel(model)
         local lastHp=data.hp
         data.hp=newHp
         if newHp>=lastHp-0.01 then return end
+        if tick()-lastShotTime>0.75 then return end
         local dmg=math.floor(lastHp-newHp)
         if dmg>0 then
             addNotif(string.format("击中 %s 造成 %d 伤害",displayName,dmg))
@@ -338,6 +339,7 @@ local function bindHitModel(model)
         local data=hitNotifTrack[model]
         if not data or data.dead then return end
         data.dead=true
+        if tick()-lastShotTime>0.75 then return end
         addNotif(string.format("击杀 %s",displayName))
         if Settings.KillSounds then
             playSound(Settings.SelectedKillSound,Settings.SoundID,Settings.KillSoundVolume)
