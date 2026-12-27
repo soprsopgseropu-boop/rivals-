@@ -1137,6 +1137,524 @@ if Dance.playing then bindStateLock()startOnChar()end
 end
 table.insert(onClose,function()stop()end)
 end
+local function buildMove(page)
+local hookmetamethod=hookmetamethod
+local newcclosure=newcclosure or function(f) return f end
+local checkcaller=checkcaller or function() return false end
+local getconnections=getconnections or function() return {} end
+local MoveSettings={
+InfiniteJump=false,
+WalkSpeedEnabled=false,
+WalkSpeedValue=50,
+SlideBoost=false,
+SlideBoostSpeed=100,
+Fly=false,
+FlySpeed=70,
+Noclip=false,
+}
+local Move={
+alive=true,
+conns={},
+walkListener=nil,
+walkChar=nil,
+mech=nil,
+savedWalkSpeed=nil,
+savedJumpPower=nil,
+savedJumpHeight=nil,
+jumpConn=nil,
+slideConn=nil,
+speedHooked=false,
+origNewIndex=nil,
+settingOwn=false,
+}
+local function addConn(c)
+table.insert(Move.conns,c)
+return c
+end
+local function hm()
+local c=lp.Character
+return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function rt()
+local c=lp.Character
+return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function isMyHum(inst)
+if typeof(inst)~="Instance" then return false end
+if not inst:IsA("Humanoid") then return false end
+if not inst.Parent or not lp.Character then return false end
+return inst:IsDescendantOf(lp.Character)
+end
+local function forceWalkSpeed()
+if not Move.alive or not MoveSettings.WalkSpeedEnabled then return end
+local h=hm()
+if not h then return end
+if h.WalkSpeed~=MoveSettings.WalkSpeedValue then
+Move.settingOwn=true
+pcall(function()
+if Move.origNewIndex and Move.speedHooked then
+Move.origNewIndex(h,"WalkSpeed",MoveSettings.WalkSpeedValue)
+else
+h.WalkSpeed=MoveSettings.WalkSpeedValue
+end
+end)
+Move.settingOwn=false
+end
+end
+local function installSpeedHook()
+if Move.speedHooked then return end
+if not hookmetamethod or not newcclosure then return end
+local ok,oldNI=pcall(function()
+return hookmetamethod(game,"__newindex",newcclosure(function(self,k,v)
+if Move.alive and MoveSettings.WalkSpeedEnabled and not Move.settingOwn and isMyHum(self) then
+if k=="WalkSpeed" and v~=MoveSettings.WalkSpeedValue then
+Move.settingOwn=true
+local ok2=pcall(function() Move.origNewIndex(self,k,MoveSettings.WalkSpeedValue) end)
+Move.settingOwn=false
+if ok2 then return end
+end
+end
+return Move.origNewIndex(self,k,v)
+end))
+end)
+if ok and oldNI then
+Move.origNewIndex=oldNI
+Move.speedHooked=true
+end
+end
+local function attachWalkListener()
+if Move.walkListener then
+pcall(function() Move.walkListener:Disconnect() end)
+Move.walkListener=nil
+end
+if not Move.alive then return end
+local h=hm()
+if not h then return end
+Move.walkListener=h:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+if Move.alive and MoveSettings.WalkSpeedEnabled and h.WalkSpeed~=MoveSettings.WalkSpeedValue then
+forceWalkSpeed()
+end
+end)
+end
+local function disconnectGameWalkConns()
+local h=hm()
+if not h then return end
+local ok,conns=pcall(function()
+return getconnections(h:GetPropertyChangedSignal("WalkSpeed"))
+end)
+if not ok or type(conns)~="table" then return end
+for _,c in ipairs(conns)do
+pcall(function()
+if c.Function and not checkcaller() then
+c:Disconnect()
+end
+end)
+end
+end
+addConn(RunService.Heartbeat:Connect(forceWalkSpeed))
+addConn(RunService.Stepped:Connect(forceWalkSpeed))
+addConn(RunService.RenderStepped:Connect(forceWalkSpeed))
+task.spawn(function()
+while Move.alive do
+task.wait(0.02)
+forceWalkSpeed()
+end
+end)
+task.spawn(function()
+while Move.alive do
+task.wait(0.1)
+if Move.alive and MoveSettings.WalkSpeedEnabled then
+attachWalkListener()
+disconnectGameWalkConns()
+end
+end
+end)
+Move.walkChar=lp.CharacterAdded:Connect(function()
+if not Move.alive then return end
+task.wait(0.1)
+if not Move.alive then return end
+attachWalkListener()
+disconnectGameWalkConns()
+if MoveSettings.WalkSpeedEnabled then
+local h=hm()
+if h then pcall(function() h.WalkSpeed=MoveSettings.WalkSpeedValue end) end
+end
+end)
+Move.jumpConn=U.JumpRequest:Connect(function()
+if not Move.alive or not MoveSettings.InfiniteJump then return end
+local h=hm()
+if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+end)
+task.spawn(function()
+local okk,mech=pcall(function()
+return require(lp.PlayerScripts.Controllers.MechanicsController)
+end)
+if not okk or not mech then return end
+Move.mech=mech
+Move.slideConn=RunService.RenderStepped:Connect(function()
+if not Move.alive or not MoveSettings.SlideBoost then return end
+if mech.IsSliding then
+local vel=mech._sliding_velocity
+if vel and vel.Velocity and vel.Velocity.Magnitude>0.1 then
+vel.Velocity=vel.Velocity.Unit*MoveSettings.SlideBoostSpeed
+end
+end
+end)
+end)
+local function startWalkSpeed()
+if not Move.alive then return end
+MoveSettings.WalkSpeedEnabled=true
+local h=hm()
+if h then
+Move.savedWalkSpeed=h.WalkSpeed
+pcall(function() h.WalkSpeed=MoveSettings.WalkSpeedValue end)
+end
+attachWalkListener()
+disconnectGameWalkConns()
+installSpeedHook()
+end
+local function stopWalkSpeed()
+MoveSettings.WalkSpeedEnabled=false
+if Move.walkListener then
+pcall(function() Move.walkListener:Disconnect() end)
+Move.walkListener=nil
+end
+local h=hm()
+if h and Move.savedWalkSpeed then
+pcall(function() h.WalkSpeed=Move.savedWalkSpeed end)
+end
+Move.savedWalkSpeed=nil
+end
+local function setWalkSpeedValue(n)
+if type(n)~="number" then return end
+MoveSettings.WalkSpeedValue=math.clamp(math.floor(n),16,500)
+if Move.alive and MoveSettings.WalkSpeedEnabled then
+local h=hm()
+if h then pcall(function() h.WalkSpeed=MoveSettings.WalkSpeedValue end) end
+end
+end
+local Fly={
+conn=nil,
+bv=nil,
+up=false,
+down=false,
+bar=nil,
+onBtn=nil,
+speedBox=nil,
+upBtn=nil,
+downBtn=nil,
+oldG=nil,
+bmin=nil,
+bmax=nil,
+controls=nil,
+}
+pcall(function()
+Fly.controls=require(lp:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")):GetControls()
+end)
+local function hum()
+local c=lp.Character
+return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function isChar(p)
+for _,pl in ipairs(Players:GetPlayers())do
+if pl.Character and p:IsDescendantOf(pl.Character) then return true end
+end
+return false
+end
+local function calcMapBounds()
+local mn=Vector3.new(math.huge,math.huge,math.huge)
+local mx=Vector3.new(-math.huge,-math.huge,-math.huge)
+for _,p in ipairs(Workspace:GetDescendants())do
+if p:IsA("BasePart") and p~=Workspace.Terrain and p.CanCollide and p.Transparency<1 and not isChar(p) then
+local hh2=p.Size/2
+local a=p.Position-hh2
+local z=p.Position+hh2
+mn=Vector3.new(math.min(mn.X,a.X),math.min(mn.Y,a.Y),math.min(mn.Z,a.Z))
+mx=Vector3.new(math.max(mx.X,z.X),math.max(mx.Y,z.Y),math.max(mx.Z,z.Z))
+end
+end
+if mn.X==math.huge then return nil,nil end
+return mn,mx
+end
+local function newFlyBV(r)
+if Fly.bv then pcall(function() Fly.bv:Destroy() end) end
+local bv=Instance.new("BodyVelocity")
+bv.MaxForce=Vector3.new(math.huge,math.huge,math.huge)
+bv.Velocity=Vector3.zero
+bv.P=math.huge
+bv.Parent=r
+Fly.bv=bv
+end
+local function stopFly()
+if Fly.conn then
+Fly.conn:Disconnect()
+Fly.conn=nil
+end
+if Fly.bv then
+Fly.bv:Destroy()
+Fly.bv=nil
+end
+Workspace.Gravity=Fly.oldG or 196.2
+local h=hum()
+if h then
+h.PlatformStand=false
+pcall(function() h:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+end
+Fly.up=false
+Fly.down=false
+end
+local function startFly()
+Fly.oldG=Workspace.Gravity>0 and Workspace.Gravity or 196.2
+Workspace.Gravity=0
+Fly.bmin,Fly.bmax=calcMapBounds()
+Fly.conn=RunService.Heartbeat:Connect(function(dt)
+local ch=lp.Character
+local h=hum()
+local r=ch and ch:FindFirstChild("HumanoidRootPart")
+if not r or not h then return end
+if not Fly.bv or Fly.bv.Parent~=r then newFlyBV(r) end
+Workspace.Gravity=0
+h.PlatformStand=true
+local cam=Workspace.CurrentCamera
+if not cam then return end
+local mv=Vector3.zero
+if Fly.controls then
+local ok,v=pcall(function() return Fly.controls:GetMoveVector() end)
+if ok and v then mv=v end
+end
+if mv.Magnitude==0 then
+local md=cam.CFrame:VectorToObjectSpace(h.MoveDirection)
+mv=Vector3.new(md.X,0,md.Z)
+end
+local v=cam.CFrame.RightVector*mv.X+cam.CFrame.LookVector*(-mv.Z)
+if Fly.up then v=v+Vector3.new(0,1,0) end
+if Fly.down then v=v-Vector3.new(0,1,0) end
+local pos=r.Position
+if v.Magnitude>0 then
+pos=pos+v.Unit*math.min(v.Magnitude,1)*MoveSettings.FlySpeed*dt
+end
+if Fly.bmin and Fly.bmax then
+pos=Vector3.new(
+math.clamp(pos.X,Fly.bmin.X,Fly.bmax.X),
+math.clamp(pos.Y,Fly.bmin.Y+3,Fly.bmax.Y+30),
+math.clamp(pos.Z,Fly.bmin.Z,Fly.bmax.Z)
+)
+end
+local look=cam.CFrame.LookVector
+r.AssemblyLinearVelocity=Vector3.zero
+r.AssemblyAngularVelocity=Vector3.zero
+r.CFrame=CFrame.lookAt(pos,pos+Vector3.new(look.X,0,look.Z))
+end)
+end
+local Noclip={
+conn=nil,
+orig={},
+}
+local function ncStep()
+local c=lp.Character
+if not c then return end
+for _,p in ipairs(c:GetDescendants())do
+if p:IsA("BasePart") then
+if Noclip.orig[p]==nil then Noclip.orig[p]=p.CanCollide end
+p.CanCollide=false
+end
+end
+end
+local function ncRestore()
+for p,v in pairs(Noclip.orig)do
+if p and p.Parent then pcall(function() p.CanCollide=v end) end
+end
+Noclip.orig={}
+end
+local function startNoclip()
+if Noclip.conn then return end
+Noclip.conn=RunService.Stepped:Connect(ncStep)
+end
+local function stopNoclip()
+if Noclip.conn then
+Noclip.conn:Disconnect()
+Noclip.conn=nil
+end
+ncRestore()
+end
+lp.CharacterAdded:Connect(function()
+Fly.bv=nil
+if Fly.conn and MoveSettings.Fly then
+Fly.conn:Disconnect()
+Fly.conn=nil
+task.wait(0.5)
+if Move.alive and MoveSettings.Fly then startFly() end
+end
+Noclip.orig={}
+end)
+local L=newLayout()
+local refs={}
+local flyBarW=236
+local flyBarH=40
+local flyUpd=nil
+local function toggleFly()
+MoveSettings.Fly=not MoveSettings.Fly
+if MoveSettings.Fly then
+startFly()
+if not Fly.bar then
+local bar=u("Frame",{Size=UDim2.fromOffset(flyBarW,flyBarH),Position=UDim2.new(0,10,0,10),BackgroundColor3=Color3.fromRGB(24,24,30),ZIndex=POPZ},g)
+rc(bar,10)
+n("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,4),VerticalAlignment=Enum.VerticalAlignment.Center},bar)
+n("UIPadding",{PaddingLeft=UDim.new(0,4)},bar)
+local function mkb(cls,t,w)
+local b=u(cls,{Size=UDim2.fromOffset(w,32),Text=t,TextSize=14,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(60,60,72),Font=Enum.Font.GothamBold,ZIndex=POPZ+1},bar)
+rc(b,8)
+return b
+end
+local onBtn=mkb("TextButton","飛行",70)
+local speedBox=mkb("TextBox",tostring(MoveSettings.FlySpeed),64)
+speedBox.ClearTextOnFocus=false
+speedBox.PlaceholderText="速度"
+speedBox.BackgroundColor3=Color3.fromRGB(40,40,50)
+local upBtn=mkb("TextButton","↑",40)
+local dnBtn=mkb("TextButton","↓",40)
+speedBox.FocusLost:Connect(function()
+local n=tonumber(speedBox.Text)
+if n then MoveSettings.FlySpeed=math.clamp(n,1,1000) end
+speedBox.Text=tostring(MoveSettings.FlySpeed)
+end)
+local function hold(b,setFn)
+b.InputBegan:Connect(function(i)
+if ip(i)then
+setFn(true)
+b.BackgroundColor3=Color3.fromRGB(80,160,255)
+end
+end)
+b.InputEnded:Connect(function(i)
+if ip(i)then
+setFn(false)
+b.BackgroundColor3=Color3.fromRGB(60,60,72)
+end
+end)
+end
+hold(upBtn,function(v) Fly.up=v end)
+hold(dnBtn,function(v) Fly.down=v end)
+onBtn.MouseButton1Click:Connect(function()
+if MoveSettings.Fly then
+MoveSettings.Fly=false
+stopFly()
+else
+MoveSettings.Fly=true
+startFly()
+end
+onBtn.BackgroundColor3=MoveSettings.Fly and Color3.fromRGB(50,160,90)or Color3.fromRGB(60,60,72)
+if flyUpd then flyUpd() end
+end)
+Fly.bar=bar
+Fly.onBtn=onBtn
+Fly.speedBox=speedBox
+Fly.upBtn=upBtn
+Fly.downBtn=dnBtn
+end
+else
+stopFly()
+end
+if Fly.onBtn then
+Fly.onBtn.BackgroundColor3=MoveSettings.Fly and Color3.fromRGB(50,160,90)or Color3.fromRGB(60,60,72)
+end
+if flyUpd then flyUpd() end
+end
+checkRow(page,"無限跳躍",L,function()return MoveSettings.InfiniteJump end,function(v)MoveSettings.InfiniteJump=v end,refs)
+local speedValBox=makeInput(page,"速度",L)
+speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)
+speedValBox.FocusLost:Connect(function()
+local n=tonumber(speedValBox.Text)
+if n then
+setWalkSpeedValue(n)
+speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)
+else
+speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)
+end
+end)
+table.insert(refs,function()speedValBox.Text=tostring(MoveSettings.WalkSpeedValue) end)
+slider(page,"速度搖桿",L,function()return 16,500 end,1,function()return MoveSettings.WalkSpeedValue end,function(v)
+setWalkSpeedValue(v)
+end,refs)
+checkRow(page,"速度開關",L,function()return MoveSettings.WalkSpeedEnabled end,function(v)
+if v then startWalkSpeed() else stopWalkSpeed() end
+end,refs)
+local slideValBox=makeInput(page,"滑鏟",L)
+slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
+slideValBox.FocusLost:Connect(function()
+local n=tonumber(slideValBox.Text)
+if n then
+MoveSettings.SlideBoostSpeed=math.clamp(math.floor(n),10,2000)
+slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
+else
+slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
+end
+end)
+table.insert(refs,function()slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed) end)
+slider(page,"滑鏟速度搖桿",L,function()return 10,2000 end,1,function()return MoveSettings.SlideBoostSpeed end,function(v)
+MoveSettings.SlideBoostSpeed=math.clamp(math.floor(v),10,2000)
+end,refs)
+checkRow(page,"滑鏟開關",L,function()return MoveSettings.SlideBoost end,function(v)MoveSettings.SlideBoost=v end,refs)
+local flyRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
+local flyBox,flyPaint=switch(flyRow)
+u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="飛行",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},flyRow)
+flyUpd=function() flyPaint(MoveSettings.Fly and true or false) end
+flyUpd()
+table.insert(refs,flyUpd)
+flyBox.Activated:Connect(function()
+toggleFly()
+flyUpd()
+end)
+checkRow(page,"穿牆",L,function()return MoveSettings.Noclip end,function(v)
+MoveSettings.Noclip=v
+if v then startNoclip() else stopNoclip() end
+end,refs)
+local flyWBox=makeInput(page,"飛行條寬度",L)
+flyWBox.Text=tostring(flyBarW)
+flyWBox.FocusLost:Connect(function()
+local v=tonumber(flyWBox.Text)
+if v then
+flyBarW=math.clamp(math.floor(v),80,600)
+flyWBox.Text=tostring(flyBarW)
+if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH) end
+else
+flyWBox.Text=tostring(flyBarW)
+end
+end)
+local flyHBox=makeInput(page,"飛行條高度",L)
+flyHBox.Text=tostring(flyBarH)
+flyHBox.FocusLost:Connect(function()
+local v=tonumber(flyHBox.Text)
+if v then
+flyBarH=math.clamp(math.floor(v),24,300)
+flyHBox.Text=tostring(flyBarH)
+if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH) end
+else
+flyHBox.Text=tostring(flyBarH)
+end
+end)
+table.insert(onClose,function()
+Move.alive=false
+MoveSettings.WalkSpeedEnabled=false
+MoveSettings.Fly=false
+MoveSettings.Noclip=false
+for _,c in ipairs(Move.conns)do
+pcall(function() c:Disconnect() end)
+end
+table.clear(Move.conns)
+if Move.walkListener then pcall(function() Move.walkListener:Disconnect() end) Move.walkListener=nil end
+if Move.walkChar then pcall(function() Move.walkChar:Disconnect() end) Move.walkChar=nil end
+if Move.jumpConn then pcall(function() Move.jumpConn:Disconnect() end) Move.jumpConn=nil end
+if Move.slideConn then pcall(function() Move.slideConn:Disconnect() end) Move.slideConn=nil end
+if Move.speedHooked and Move.origNewIndex and hookmetamethod then
+pcall(function() hookmetamethod(game,"__newindex",Move.origNewIndex) end)
+end
+Move.speedHooked=false
+Move.origNewIndex=nil
+pcall(stopWalkSpeed)
+pcall(stopFly)
+pcall(stopNoclip)
+end)
+end
 local function buildBulletTrail(page)
 local T={
 enabled=false,
@@ -1977,20 +2495,20 @@ dotFrame.Size=UDim2.fromOffset(math.max(ds,0.01),math.max(ds,0.01))
 dotFrame.BackgroundColor3=cc
 dotFrame.BackgroundTransparency=trans
 dotCorner.CornerRadius=S.dotSquare and UDim.new(0,0)or UDim.new(1,0)
-local rs,rt=math.abs(S.ringSize)*k,math.abs(S.ringThick)*k
+local rs,rt2=math.abs(S.ringSize)*k,math.abs(S.ringThick)*k
 local cr=S.ringSquare and UDim.new(0,0)or UDim.new(1,0)
-local ringVis=S.ring and rs>0.05 and rt>0.05
+local ringVis=S.ring and rs>0.05 and rt2>0.05
 ringFrame.Visible=ringVis
 ringOut.Visible=ringVis and S.outline
 ringIn.Visible=ringVis and S.outline
 ringFrame.Size=UDim2.fromOffset(math.max(rs,0.01),math.max(rs,0.01))
-ringOut.Size=UDim2.fromOffset(math.max(rs+rt*2,0.01),math.max(rs+rt*2,0.01))
+ringOut.Size=UDim2.fromOffset(math.max(rs+rt2*2,0.01),math.max(rs+rt2*2,0.01))
 ringIn.Size=UDim2.fromOffset(math.max(rs-2.4*k,0.01),math.max(rs-2.4*k,0.01))
 for _,f in ipairs({ringFrame,ringOut,ringIn})do f.Rotation=S.ringRot end
 ringCorner.CornerRadius=cr
 ringOutC.CornerRadius=cr
 ringInC.CornerRadius=cr
-ringStroke.Thickness=rt
+ringStroke.Thickness=rt2
 ringStroke.Color=rcol
 ringStroke.Transparency=trans
 local ow=math.max(0.4,1.2*k)
@@ -2274,10 +2792,12 @@ local hdr=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOr
 n("TextLabel",{Size=UDim2.new(1,-26,1,0),BackgroundTransparency=1,Text="部件 "..idx.."："..tostring(comp.kind),TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left},hdr)
 local delBtn=u("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-24,.5,-9),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},hdr)
 skin(delBtn)
-delBtn.Activated:Connect(function()
+delBtn.MouseButton1Click:Connect(function()
+if S.extraComponents[idx]then
 table.remove(S.extraComponents,idx)
 rebuildExtraUI()
 syncCurrentPreset()
+end
 end)
 local kind=comp.kind or "circle"
 if kind~="dot" then
@@ -2387,7 +2907,7 @@ if renderConn then pcall(function()renderConn:Disconnect()end)end
 pcall(function()overlayGui:Destroy()end)
 end)
 end
-for _,v in ipairs({{buildSpoof,7,"偽裝"},{buildSound,6,"音效"},{buildDance,8,"動作"},{buildBulletTrail,9,"彈道"},{buildCrosshair,10,"準心"}})do
+for _,v in ipairs({{buildSpoof,7,"偽裝"},{buildSound,6,"音效"},{buildDance,8,"動作"},{buildMove,3,"移動"},{buildBulletTrail,9,"彈道"},{buildCrosshair,10,"準心"}})do
 local ok,err=pcall(v[1],pgs[v[2]])
 if not ok then warn("[陰陽] "..v[3].."分頁建立失敗: "..tostring(err))end
 end
