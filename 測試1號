@@ -7,9 +7,307 @@ local Workspace=game:GetService("Workspace")
 local HttpService=game:GetService("HttpService")
 local TextService=game:GetService("TextService")
 local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local Lighting=game:GetService("Lighting")
+local MaterialService=game:GetService("MaterialService")
 local lp=Players.LocalPlayer
 local PlayerGui=lp:WaitForChild("PlayerGui")
 local host=gethui and gethui()or CoreGui
+local hookmetamethod=hookmetamethod
+local getgc=getgc
+local newcclosure=newcclosure or function(f)return f end
+local checkcaller=checkcaller or function()return false end
+local getnamecallmethod=getnamecallmethod or function()return""end
+local getconnections=getconnections or function()return{}end
+task.spawn(function()
+local isRunning=true
+local Players2=cloneref and cloneref(game:GetService("Players"))or game:GetService("Players")
+local ReplicatedStorage2=cloneref and cloneref(game:GetService("ReplicatedStorage"))or game:GetService("ReplicatedStorage")
+local LocalPlayer=Players2.LocalPlayer
+if not LocalPlayer then LocalPlayer=Players2:GetPropertyChangedSignal("LocalPlayer"):Wait()end
+unloadHooks=unloadHooks or{}
+pcall(function()
+local feErrorSignal,feSuspectName,feACScript,feOldNamecall
+pcall(function()
+local bypassed=false
+local kKickNames={"Kick","kick"}
+local kProtectedProperties={Enabled=true,Disabled=false}
+local kSlotMap={[69]=2,[138]=3,[207]=4,[276]=5,[345]=6,[414]=7}
+local kFilledSub={1,2,3,4,5}
+local FE_PATTERNS={"exploit","cheat","detect","ban","flag","validate","integrity","security","anticheat","ac_"}
+feSuspectName=function(name)
+if type(name)~="string"then return false end
+local lower=name:lower()
+for _,pat in ipairs(FE_PATTERNS)do
+if lower:find(pat,1,true)then return true end
+end
+return false
+end
+local Players3=cloneref and cloneref(game:GetService("Players"))or game:GetService("Players")
+local ReplicatedFirst=cloneref and cloneref(game:GetService("ReplicatedFirst"))or game:GetService("ReplicatedFirst")
+local ReplicatedStorage3=cloneref and cloneref(game:GetService("ReplicatedStorage"))or game:GetService("ReplicatedStorage")
+local ScriptContext=cloneref and cloneref(game:GetService("ScriptContext"))or game:GetService("ScriptContext")
+local LocalPlayer3=Players3.LocalPlayer
+feErrorSignal=ScriptContext.Error
+local ac_script=ReplicatedFirst:FindFirstChild("LocalScript3")or ReplicatedFirst:WaitForChild("LocalScript3",8)
+local remotes_folder=ReplicatedStorage3:FindFirstChild("Remotes")or ReplicatedStorage3:WaitForChild("Remotes",8)
+local ac_event=nil
+if remotes_folder then ac_event=remotes_folder:FindFirstChild("RemoteEvent")or remotes_folder:WaitForChild("RemoteEvent",6)end
+feACScript=ac_script
+local last=nil
+local first_seen=false
+local hijack_ready=false
+local client_id
+local expected_interval=0.6
+local min_interval=0.25
+local ema_alpha=0.5
+local samples=0
+local hidden_fn={}
+setstackhidden=setstackhidden or function(fn_or_level,hidden)
+assert(typeof(hidden)=="boolean","hidden must be boolean")
+local ok,fn=pcall(function()
+if typeof(fn_or_level)=="number"then return debug.info(fn_or_level+2,"f")end
+return fn_or_level
+end)
+assert(ok and fn,"invalid argument #1 to 'setstackhidden'")
+hidden_fn[fn]=not hidden
+end
+local TrustedFunctions=setmetatable({},{__mode="k"})
+local function TrustFunction(fn)if type(fn)=="function"then TrustedFunctions[fn]=true end return fn end
+local function IsTrustedFunction(fn)return TrustedFunctions[fn]==true end
+local SafeHook=function(hookfn,...)
+local args={...}
+local func,inst,metamethod,detour
+if hookfn==hookmetamethod then
+inst=args[1]metamethod=args[2]detour=args[3]
+else
+func=args[1]detour=args[2]
+end
+local original_func
+if hookfn==hookfunction and iscclosure and iscclosure(func)then detour=newcclosure(detour)end
+if not iscclosure(detour)then detour=newcclosure(detour)end
+setstackhidden(detour,true)
+local ok,_=pcall(function()
+TrustFunction(detour)
+if hookfn==hookmetamethod then original_func=hookfn(inst,metamethod,detour)else original_func=hookfn(func,detour)end
+end)
+return original_func
+end
+local SafeCall=function(func,...)
+if checkcaller()or type(getthreadidentity)~="function"or type(setthreadidentity)~="function"then return func(...)end
+local old=getthreadidentity()
+if old~=2 then setthreadidentity(2)end
+local result={func(...)}
+if old~=2 then setthreadidentity(old)end
+return table.unpack(result)
+end
+local oldindex
+if ac_script then
+oldindex=SafeHook(hookmetamethod,ac_script,"__index",function(t,k)
+local is_caller=not bypassed and checkcaller()
+if t==ac_script and not is_caller and kProtectedProperties[k]~=nil then return kProtectedProperties[k]end
+if checkcaller()then return oldindex(t,k)end
+return SafeCall(oldindex,t,k)
+end)
+end
+local oldnewindex
+if ac_script then
+oldnewindex=SafeHook(hookmetamethod,ac_script,"__newindex",function(t,k,v)
+local is_caller=not bypassed and checkcaller()
+if t==ac_script and not is_caller and kProtectedProperties[k]~=nil then
+kProtectedProperties[k]=v
+if k=="Enabled"then kProtectedProperties["Disabled"]=not v end
+if k=="Disabled"then kProtectedProperties["Enabled"]=not v end
+return
+end
+if checkcaller()then return oldnewindex(t,k,v)end
+return SafeCall(oldnewindex,t,k,v)
+end)
+end
+client_id=""
+last=tick()
+local oldfireserver
+if ac_event then
+oldfireserver=SafeHook(hookfunction,ac_event.FireServer,function(self,...)
+local now=tick()
+local args={...}
+if not first_seen then
+first_seen=true
+local first_arg=args[1]
+if type(first_arg)=="table"and #first_arg>=1 and(type(first_arg[1])=="string"or type(first_arg[1])=="number")then
+client_id=tostring(first_arg[1])
+else
+client_id=client_id or""
+end
+last=tick()
+samples=1
+hijack_ready=true
+return SafeCall(oldfireserver,self,...)
+end
+local interval=now-(last or now)
+if interval>0 then
+if samples==0 then expected_interval=interval else expected_interval=ema_alpha*interval+(1-ema_alpha)*expected_interval end
+samples=samples+1
+if expected_interval<min_interval then expected_interval=min_interval end
+end
+local res=SafeCall(oldfireserver,self,...)
+last=tick()
+return res
+end)
+end
+local BuildSubTable=function()
+local num_empty=math.random(1,5)
+local empty_map={}
+local empty_slots={7}
+empty_map[7]=true
+while #empty_slots<num_empty do
+local slot=math.random(1,6)
+if not empty_map[slot]then empty_map[slot]=true table.insert(empty_slots,slot)end
+end
+table.sort(empty_slots)
+local result={}
+for i=1,7 do
+if empty_map[i]then result[i]={}else result[i]=kFilledSub end
+end
+return result,empty_slots
+end
+local ApplyTransforms=function(t,mask,empty_slots)
+local payload=t[1]
+local outer_index=#payload
+local inner_index=empty_slots[math.random(1,#empty_slots)]
+local derived
+local outer_val=payload[outer_index]
+if type(outer_val)=="table"and type(inner_index)=="number"then
+derived=outer_val[inner_index]
+else
+for i=outer_index,1,-1 do
+if type(payload[i])~="table"then continue end
+local candidate=payload[i]
+if type(inner_index)=="number"and candidate[inner_index]~=nil then derived=candidate[inner_index]break else derived=candidate break end
+end
+if derived==nil then derived={}end
+end
+local written={}
+local kSlotMapRef=kSlotMap
+for _,value in ipairs(mask)do
+local slot=kSlotMapRef[value]
+if slot and not written[slot]then t[slot]=derived written[slot]=true end
+end
+return t
+end
+local BuildPayload=function(challenge,mask)
+local sub_table,empty_slots=BuildSubTable()
+local total_idx=math.random(1,8)
+local payload={client_id,buffer and buffer.tostring and buffer.tostring(challenge)or""}
+local extra_strings=math.random(0,2)
+for _=1,extra_strings do payload[#payload+1]=""end
+while #payload<(total_idx-1)do payload[#payload+1]=math.random(5,100000)end
+payload[#payload+1]=sub_table
+local t={payload,{},nil,nil,nil,nil,nil}
+return ApplyTransforms(t,mask,empty_slots)
+end
+if ac_event and ac_script then
+task.spawn(function()
+local arm_deadline=tick()+10
+while not hijack_ready and tick()<arm_deadline do task.wait()end
+if not hijack_ready then return end
+ac_script.Enabled=false
+ac_event.OnClientEvent:Connect(function(...)
+last=tick()
+local t={...}
+local challenge=t[1]
+local index=t[2]
+local mask=t[3]
+if typeof(challenge)~="buffer"or type(index)~="number"or type(mask)~="table"then return end
+local payload=BuildPayload(challenge,mask)
+task.defer(function()
+local since_last=tick()-(last or 0)
+local desired_wait=expected_interval-since_last
+if desired_wait>0 then task.wait(desired_wait)end
+pcall(function()ac_event:FireServer(table.unpack(payload,1,5))end)
+last=tick()
+end)
+end)
+bypassed=true
+getgenv().FallenBypass={bypassed=true}
+end)
+end
+for _,name in ipairs(kKickNames)do
+local func=LocalPlayer3[name]
+if type(func)=="function"then
+local oldfunc
+oldfunc=SafeHook(hookfunction,func,function(self,...)
+if self==LocalPlayer3 and not checkcaller()then return nil end
+return oldfunc(self,...)
+end)
+end
+end
+for _,conn in ipairs(getconnections(ScriptContext.Error))do
+if conn.Function and not IsTrustedFunction(conn.Function)then
+SafeHook(hookfunction,conn.Function,function(...)return nil end)
+end
+end
+end)
+if hookmetamethod and newcclosure and checkcaller then
+feOldNamecall=hookmetamethod(game,"__namecall",newcclosure(function(self,...)
+local method=getnamecallmethod()
+if not isRunning or checkcaller()or not method then
+if setnamecallmethod then setnamecallmethod(method)end
+return feOldNamecall(self,...)
+end
+local m=method:lower()
+if m=="connect"and self==feErrorSignal then return nil end
+if m=="kick"and self==LocalPlayer then return end
+if m~="fireserver"and m~="invokeserver"then
+if setnamecallmethod then setnamecallmethod(method)end
+return feOldNamecall(self,...)
+end
+if feSuspectName and typeof(self)=="Instance"and feSuspectName(self.Name)then return end
+if m=="invokeserver"and typeof(self)=="Instance"and self.ClassName=="RemoteFunction"then return self.InvokeServer(self,...)end
+if setnamecallmethod then setnamecallmethod(method)end
+return feOldNamecall(self,...)
+end))
+end
+table.insert(unloadHooks,function()
+pcall(function()
+if feACScript then feACScript.Enabled=true end
+if getgenv and getgenv().FallenBypass then getgenv().FallenBypass=nil end
+if feOldNamecall and hookmetamethod then hookmetamethod(game,"__namecall",feOldNamecall)end
+end)
+end)
+end)
+pcall(function()
+local lp2=Players2.LocalPlayer
+local ctrl=lp2.PlayerScripts:FindFirstChild("Controllers")
+if ctrl then
+local tc=ctrl:FindFirstChild("TimerController")
+if tc then
+local tcm=require(tc)
+if tcm and type(tcm.SetTimeRemaining)=="function"then
+local origSet=tcm.SetTimeRemaining
+tcm.SetTimeRemaining=function(self,name,duration,...)
+if typeof(duration)~="number"then
+if typeof(name)=="number"then duration=name name="Timer"else return end
+end
+return origSet(self,name,duration,...)
+end
+end
+end
+local fc=ctrl:FindFirstChild("FFlagController")
+if fc then
+local fcm=require(fc)
+if fcm and type(fcm._Fetch)=="function"then
+fcm._Fetch=function(self,...)
+local res
+pcall(function()res=ReplicatedStorage2.Remotes.Misc.RequestFFlags:InvokeServer()end)
+if typeof(res)=="table"then
+for i,v in pairs(res)do pcall(function()self:SetFFlag(i,v)end)end
+end
+end
+end
+end
+end
+end)
+end)
 local Settings={}
 local FILE="MyMod_Saves.json"
 local Z=2147483647
@@ -43,7 +341,7 @@ spoofOrig={}
 end
 local function applySpoof()
 if Settings.NameSpoof then
-for _,p in ipairs(Players:GetPlayers()) do
+for _,p in ipairs(Players:GetPlayers())do
 keep(p,"Name",p.Name)keep(p,"DisplayName",p.DisplayName)
 if p==lp then
 pcall(function()p.Name=Settings.YourName p.DisplayName=Settings.YourName end)
@@ -57,16 +355,16 @@ local ls=lp:FindFirstChild("CustomLeaderstats")
 if ls then
 if Settings.LevelSpoof then
 local l=ls:FindFirstChild("Level")
-if l and l:IsA("IntValue") then keep(l,"Value",l.Value)l.Value=math.min(Settings.LevelValue,9e18) end
+if l and l:IsA("IntValue")then keep(l,"Value",l.Value)l.Value=math.min(Settings.LevelValue,9e18)end
 keep(lp,"Level",lp:GetAttribute("Level"),true)
 pcall(function()lp:SetAttribute("Level",Settings.LevelValue)end)
 end
 if Settings.WinStreakSpoof then
 local s=ls:FindFirstChild("Win Streak")
-if s and s:IsA("Folder") then
+if s and s:IsA("Folder")then
 local v=s:FindFirstChildWhichIsA("IntValue")
-if v then keep(v,"Value",v.Value)v.Value=math.min(Settings.WinStreakValue,9e18) end
-elseif s and s:IsA("IntValue") then
+if v then keep(v,"Value",v.Value)v.Value=math.min(Settings.WinStreakValue,9e18)end
+elseif s and s:IsA("IntValue")then
 keep(s,"Value",s.Value)
 s.Value=math.min(Settings.WinStreakValue,9e18)
 end
@@ -77,7 +375,7 @@ end
 end
 end
 task.spawn(function()
-while task.wait(0.3) do
+while task.wait(0.3)do
 if Settings.NameSpoof or Settings.LevelSpoof or Settings.WinStreakSpoof then
 pcall(applySpoof)
 end
@@ -89,21 +387,21 @@ SetControlsRemote=ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Replic
 end)
 local function detectDevice()
 if U.VREnabled then
-return "VR"
+return"VR"
 end
 if U.TouchEnabled and not U.KeyboardEnabled then
-return "Touch"
+return"Touch"
 end
 if U.GamepadEnabled and not U.KeyboardEnabled and not U.TouchEnabled then
-return "Gamepad"
+return"Gamepad"
 end
 if U.TouchEnabled then
-return "Touch"
+return"Touch"
 end
 if U.GamepadEnabled then
-return "Gamepad"
+return"Gamepad"
 end
-return "MouseKeyboard"
+return"MouseKeyboard"
 end
 local currentDevice=detectDevice()
 local DEVICES={
@@ -117,6 +415,91 @@ if not SetControlsRemote then return end
 pcall(function()
 SetControlsRemote:FireServer(deviceType)
 end)
+end
+local LagClear={saved=setmetatable({},{__mode="k"}),connections={},savedQuality=nil,active=false}
+local function lcSetProp(object,prop,value)
+local ok,current=pcall(function()return object[prop]end)
+if not ok or current==value then return end
+local bucket=LagClear.saved[object]
+if not bucket then bucket={}LagClear.saved[object]=bucket end
+if bucket[prop]==nil then bucket[prop]=current end
+pcall(function()object[prop]=value end)
+end
+local function lcOptimize(object)
+local class=object.ClassName
+if object:IsA("BasePart")then
+if not object:IsA("Terrain")then
+lcSetProp(object,"Material",Enum.Material.SmoothPlastic)
+lcSetProp(object,"Reflectance",0)
+lcSetProp(object,"CastShadow",false)
+if object:IsA("MeshPart")then lcSetProp(object,"TextureID","")end
+end
+elseif object:IsA("Decal")or object:IsA("Texture")then
+if object.Name~="face"then lcSetProp(object,"Transparency",1)end
+elseif class=="SurfaceAppearance"then
+for _,prop in ipairs({"ColorMap","NormalMap","MetalnessMap","RoughnessMap"})do lcSetProp(object,prop,"")end
+elseif object:IsA("ParticleEmitter")or object:IsA("Trail")or object:IsA("Beam")or object:IsA("Fire")or object:IsA("Smoke")or object:IsA("Sparkles")or object:IsA("BloomEffect")or object:IsA("BlurEffect")or object:IsA("DepthOfFieldEffect")or object:IsA("SunRaysEffect")then
+lcSetProp(object,"Enabled",false)
+end
+end
+local function lcSweep(root)
+local count=0
+for _,object in ipairs(root:GetDescendants())do
+lcOptimize(object)
+count+=1
+if count%800==0 then task.wait()end
+end
+end
+local function lcRestore()
+local count=0
+for object,bucket in pairs(LagClear.saved)do
+for prop,value in pairs(bucket)do pcall(function()object[prop]=value end)end
+LagClear.saved[object]=nil
+count+=1
+if count%800==0 then task.wait()end
+end
+end
+local function lcWatch()
+for _,root in ipairs({Workspace,Lighting})do
+table.insert(LagClear.connections,root.DescendantAdded:Connect(lcOptimize))
+end
+end
+local function lcUnwatch()
+for _,connection in ipairs(LagClear.connections)do connection:Disconnect()end
+table.clear(LagClear.connections)
+end
+local function lagEnable()
+if LagClear.active then return end
+LagClear.active=true
+lcWatch()
+lcSetProp(Lighting,"GlobalShadows",false)
+lcSetProp(MaterialService,"Use2022Materials",false)
+local terrain=Workspace:FindFirstChildOfClass("Terrain")
+if terrain then
+lcSetProp(terrain,"WaterWaveSize",0)
+lcSetProp(terrain,"WaterWaveSpeed",0)
+lcSetProp(terrain,"WaterReflectance",0)
+lcSetProp(terrain,"Decoration",false)
+end
+pcall(function()
+local rendering=settings().Rendering
+LagClear.savedQuality=LagClear.savedQuality or rendering.QualityLevel
+rendering.QualityLevel=Enum.QualityLevel.Level01
+end)
+task.spawn(function()
+lcSweep(Workspace)
+lcSweep(Lighting)
+end)
+end
+local function lagDisable()
+if not LagClear.active then return end
+LagClear.active=false
+lcUnwatch()
+lcRestore()
+if LagClear.savedQuality then
+pcall(function()settings().Rendering.QualityLevel=LagClear.savedQuality end)
+LagClear.savedQuality=nil
+end
 end
 local function n(c,p,r)local o=Instance.new(c)for k,v in pairs(p)do o[k]=v end o.Parent=r return o end
 local function u(c,p,r)p.ZIndex=p.ZIndex or Z return n(c,p,r)end
@@ -287,7 +670,7 @@ local function checkRow(parent,text,L,get,set,refs)
 local f=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},parent)
 local box,paint=switch(f)
 u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},f)
-local function upd()paint(get() and true or false)end
+local function upd()paint(get()and true or false)end
 upd()
 table.insert(refs,upd)
 box.Activated:Connect(function()set(not get())upd()end)
@@ -413,6 +796,9 @@ if getgenv().__danceGet then d._dance=getgenv().__danceGet() end
 if getgenv().__soundSer then d._sound=getgenv().__soundSer() end
 if getgenv().__bulletSer then d._bullet=getgenv().__bulletSer() end
 if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
+if getgenv().__combatSer then d._combat=getgenv().__combatSer() end
+if getgenv().__skinSer then d._skin=getgenv().__skinSer() end
+if getgenv().__espSer then d._esp=getgenv().__espSer() end
 d._lock=lk
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
@@ -446,6 +832,9 @@ if d._dance and getgenv().__danceApply then pcall(getgenv().__danceApply,d._danc
 if d._sound and getgenv().__soundApply then pcall(getgenv().__soundApply,d._sound) end
 if d._bullet and getgenv().__bulletApply then pcall(getgenv().__bulletApply,d._bullet) end
 if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cross) end
+if d._combat and getgenv().__combatApply then pcall(getgenv().__combatApply,d._combat) end
+if d._skin and getgenv().__skinApply then pcall(getgenv().__skinApply,d._skin) end
+if d._esp and getgenv().__espApply then pcall(getgenv().__espApply,d._esp) end
 if type(d._lock)=="boolean"then lk=d._lock lkBtn.Text=lk and"🔒"or"🔓"end
 local q=d._ui
 if type(q)=="table"and type(q.x)=="number"then
@@ -489,7 +878,7 @@ if saveNow()then ts(v and"已儲存當前設置(自動)"or"已停止自動儲存
 end,allRefreshers)
 checkRow(p,"開場動畫",L,function()return Settings.Intro==true end,function(v)Settings.Intro=v if hasFS then pcall(writefile,"MyMod_Intro.txt",v and"1"or"0")end end,allRefreshers)
 makeButton(p,"重置設置",L,function()
-for k in pairs(Settings) do Settings[k]=nil end
+for k in pairs(Settings)do Settings[k]=nil end
 Settings.NameSpoof=false
 Settings.YourName="himyoubaba"
 Settings.EnemyName="机器人"
@@ -503,11 +892,14 @@ if getgenv().__danceReset then pcall(getgenv().__danceReset) end
 if getgenv().__soundReset then pcall(getgenv().__soundReset) end
 if getgenv().__bulletReset then pcall(getgenv().__bulletReset) end
 if getgenv().__crossReset then pcall(getgenv().__crossReset) end
+if getgenv().__combatReset then pcall(getgenv().__combatReset) end
+if getgenv().__skinReset then pcall(getgenv().__skinReset) end
+if getgenv().__espReset then pcall(getgenv().__espReset) end
 savedState=nil
 repeatOn=false
 lastJson=""
-if hasFS and isfile(FILE) then pcall(function()delfile(FILE)end) end
-for _,fn in pairs(allRefreshers) do pcall(fn) end
+if hasFS and isfile(FILE)then pcall(function()delfile(FILE)end)end
+for _,fn in pairs(allRefreshers)do pcall(fn)end
 ts("已重置所有設置")
 end)
 end
@@ -700,7 +1092,7 @@ local function syncToFeature(key)
 if not featureLoaded then return end
 local fs=getgenv().SoundPanelSettings
 if fs then fs[key]=Snd[key] end
-if key=="MuteAllSound" and getgenv().SoundToggleMuteAll then
+if key=="MuteAllSound"and getgenv().SoundToggleMuteAll then
 getgenv().SoundToggleMuteAll(Snd[key])
 end
 end
@@ -711,7 +1103,7 @@ local function sndToggle(text,key)
 local row=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
 local box,paint=switch(row)
 u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
-local function upd()paint(Snd[key] and true or false)end
+local function upd()paint(Snd[key]and true or false)end
 upd()
 table.insert(refs,upd)
 box.Activated:Connect(function()
@@ -1053,7 +1445,7 @@ end,refs)
 local selBtn
 local function refreshSel()
 local d=dances[Dance.selected]
-selBtn.Text="動作："..(d and d.name or "無")
+selBtn.Text="動作："..(d and d.name or"無")
 end
 selBtn=makeButton(page,"",L,function()
 if g:FindFirstChild("DanceList")then g.DanceList:Destroy()return end
@@ -1139,9 +1531,9 @@ table.insert(onClose,function()stop()end)
 end
 local function buildMove(page)
 local hookmetamethod=hookmetamethod
-local newcclosure=newcclosure or function(f) return f end
-local checkcaller=checkcaller or function() return false end
-local getconnections=getconnections or function() return {} end
+local newcclosure=newcclosure or function(f)return f end
+local checkcaller=checkcaller or function()return false end
+local getconnections=getconnections or function()return{}end
 local MoveSettings={
 InfiniteJump=false,
 WalkSpeedEnabled=false,
@@ -1180,8 +1572,8 @@ local c=lp.Character
 return c and c:FindFirstChild("HumanoidRootPart")
 end
 local function isMyHum(inst)
-if typeof(inst)~="Instance" then return false end
-if not inst:IsA("Humanoid") then return false end
+if typeof(inst)~="Instance"then return false end
+if not inst:IsA("Humanoid")then return false end
 if not inst.Parent or not lp.Character then return false end
 return inst:IsDescendantOf(lp.Character)
 end
@@ -1206,10 +1598,10 @@ if Move.speedHooked then return end
 if not hookmetamethod or not newcclosure then return end
 local ok,oldNI=pcall(function()
 return hookmetamethod(game,"__newindex",newcclosure(function(self,k,v)
-if Move.alive and MoveSettings.WalkSpeedEnabled and not Move.settingOwn and isMyHum(self) then
-if k=="WalkSpeed" and v~=MoveSettings.WalkSpeedValue then
+if Move.alive and MoveSettings.WalkSpeedEnabled and not Move.settingOwn and isMyHum(self)then
+if k=="WalkSpeed"and v~=MoveSettings.WalkSpeedValue then
 Move.settingOwn=true
-local ok2=pcall(function() Move.origNewIndex(self,k,MoveSettings.WalkSpeedValue) end)
+local ok2=pcall(function()Move.origNewIndex(self,k,MoveSettings.WalkSpeedValue)end)
 Move.settingOwn=false
 if ok2 then return end
 end
@@ -1224,7 +1616,7 @@ end
 end
 local function attachWalkListener()
 if Move.walkListener then
-pcall(function() Move.walkListener:Disconnect() end)
+pcall(function()Move.walkListener:Disconnect()end)
 Move.walkListener=nil
 end
 if not Move.alive then return end
@@ -1242,10 +1634,10 @@ if not h then return end
 local ok,conns=pcall(function()
 return getconnections(h:GetPropertyChangedSignal("WalkSpeed"))
 end)
-if not ok or type(conns)~="table" then return end
+if not ok or type(conns)~="table"then return end
 for _,c in ipairs(conns)do
 pcall(function()
-if c.Function and not checkcaller() then
+if c.Function and not checkcaller()then
 c:Disconnect()
 end
 end)
@@ -1277,13 +1669,13 @@ attachWalkListener()
 disconnectGameWalkConns()
 if MoveSettings.WalkSpeedEnabled then
 local h=hm()
-if h then pcall(function() h.WalkSpeed=MoveSettings.WalkSpeedValue end) end
+if h then pcall(function()h.WalkSpeed=MoveSettings.WalkSpeedValue end)end
 end
 end)
 Move.jumpConn=U.JumpRequest:Connect(function()
 if not Move.alive or not MoveSettings.InfiniteJump then return end
 local h=hm()
-if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+if h then h:ChangeState(Enum.HumanoidStateType.Jumping)end
 end)
 task.spawn(function()
 local okk,mech=pcall(function()
@@ -1307,7 +1699,7 @@ MoveSettings.WalkSpeedEnabled=true
 local h=hm()
 if h then
 Move.savedWalkSpeed=h.WalkSpeed
-pcall(function() h.WalkSpeed=MoveSettings.WalkSpeedValue end)
+pcall(function()h.WalkSpeed=MoveSettings.WalkSpeedValue end)
 end
 attachWalkListener()
 disconnectGameWalkConns()
@@ -1316,21 +1708,21 @@ end
 local function stopWalkSpeed()
 MoveSettings.WalkSpeedEnabled=false
 if Move.walkListener then
-pcall(function() Move.walkListener:Disconnect() end)
+pcall(function()Move.walkListener:Disconnect()end)
 Move.walkListener=nil
 end
 local h=hm()
 if h and Move.savedWalkSpeed then
-pcall(function() h.WalkSpeed=Move.savedWalkSpeed end)
+pcall(function()h.WalkSpeed=Move.savedWalkSpeed end)
 end
 Move.savedWalkSpeed=nil
 end
 local function setWalkSpeedValue(n)
-if type(n)~="number" then return end
+if type(n)~="number"then return end
 MoveSettings.WalkSpeedValue=math.clamp(math.floor(n),16,500)
 if Move.alive and MoveSettings.WalkSpeedEnabled then
 local h=hm()
-if h then pcall(function() h.WalkSpeed=MoveSettings.WalkSpeedValue end) end
+if h then pcall(function()h.WalkSpeed=MoveSettings.WalkSpeedValue end)end
 end
 end
 local Fly={
@@ -1357,7 +1749,7 @@ return c and c:FindFirstChildOfClass("Humanoid")
 end
 local function isChar(p)
 for _,pl in ipairs(Players:GetPlayers())do
-if pl.Character and p:IsDescendantOf(pl.Character) then return true end
+if pl.Character and p:IsDescendantOf(pl.Character)then return true end
 end
 return false
 end
@@ -1365,7 +1757,7 @@ local function calcMapBounds()
 local mn=Vector3.new(math.huge,math.huge,math.huge)
 local mx=Vector3.new(-math.huge,-math.huge,-math.huge)
 for _,p in ipairs(Workspace:GetDescendants())do
-if p:IsA("BasePart") and p~=Workspace.Terrain and p.CanCollide and p.Transparency<1 and not isChar(p) then
+if p:IsA("BasePart")and p~=Workspace.Terrain and p.CanCollide and p.Transparency<1 and not isChar(p)then
 local hh2=p.Size/2
 local a=p.Position-hh2
 local z=p.Position+hh2
@@ -1377,7 +1769,7 @@ if mn.X==math.huge then return nil,nil end
 return mn,mx
 end
 local function newFlyBV(r)
-if Fly.bv then pcall(function() Fly.bv:Destroy() end) end
+if Fly.bv then pcall(function()Fly.bv:Destroy()end)end
 local bv=Instance.new("BodyVelocity")
 bv.MaxForce=Vector3.new(math.huge,math.huge,math.huge)
 bv.Velocity=Vector3.zero
@@ -1398,7 +1790,7 @@ Workspace.Gravity=Fly.oldG or 196.2
 local h=hum()
 if h then
 h.PlatformStand=false
-pcall(function() h:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+pcall(function()h:ChangeState(Enum.HumanoidStateType.GettingUp)end)
 end
 Fly.up=false
 Fly.down=false
@@ -1412,14 +1804,14 @@ local ch=lp.Character
 local h=hum()
 local r=ch and ch:FindFirstChild("HumanoidRootPart")
 if not r or not h then return end
-if not Fly.bv or Fly.bv.Parent~=r then newFlyBV(r) end
+if not Fly.bv or Fly.bv.Parent~=r then newFlyBV(r)end
 Workspace.Gravity=0
 h.PlatformStand=true
 local cam=Workspace.CurrentCamera
 if not cam then return end
 local mv=Vector3.zero
 if Fly.controls then
-local ok,v=pcall(function() return Fly.controls:GetMoveVector() end)
+local ok,v=pcall(function()return Fly.controls:GetMoveVector()end)
 if ok and v then mv=v end
 end
 if mv.Magnitude==0 then
@@ -1427,8 +1819,8 @@ local md=cam.CFrame:VectorToObjectSpace(h.MoveDirection)
 mv=Vector3.new(md.X,0,md.Z)
 end
 local v=cam.CFrame.RightVector*mv.X+cam.CFrame.LookVector*(-mv.Z)
-if Fly.up then v=v+Vector3.new(0,1,0) end
-if Fly.down then v=v-Vector3.new(0,1,0) end
+if Fly.up then v=v+Vector3.new(0,1,0)end
+if Fly.down then v=v-Vector3.new(0,1,0)end
 local pos=r.Position
 if v.Magnitude>0 then
 pos=pos+v.Unit*math.min(v.Magnitude,1)*MoveSettings.FlySpeed*dt
@@ -1454,7 +1846,7 @@ local function ncStep()
 local c=lp.Character
 if not c then return end
 for _,p in ipairs(c:GetDescendants())do
-if p:IsA("BasePart") then
+if p:IsA("BasePart")then
 if Noclip.orig[p]==nil then Noclip.orig[p]=p.CanCollide end
 p.CanCollide=false
 end
@@ -1462,7 +1854,7 @@ end
 end
 local function ncRestore()
 for p,v in pairs(Noclip.orig)do
-if p and p.Parent then pcall(function() p.CanCollide=v end) end
+if p and p.Parent then pcall(function()p.CanCollide=v end)end
 end
 Noclip.orig={}
 end
@@ -1483,7 +1875,7 @@ if Fly.conn and MoveSettings.Fly then
 Fly.conn:Disconnect()
 Fly.conn=nil
 task.wait(0.5)
-if Move.alive and MoveSettings.Fly then startFly() end
+if Move.alive and MoveSettings.Fly then startFly()end
 end
 Noclip.orig={}
 end)
@@ -1515,7 +1907,7 @@ local upBtn=mkb("TextButton","↑",40)
 local dnBtn=mkb("TextButton","↓",40)
 speedBox.FocusLost:Connect(function()
 local n=tonumber(speedBox.Text)
-if n then MoveSettings.FlySpeed=math.clamp(n,1,1000) end
+if n then MoveSettings.FlySpeed=math.clamp(n,1,1000)end
 speedBox.Text=tostring(MoveSettings.FlySpeed)
 end)
 local function hold(b,setFn)
@@ -1532,8 +1924,8 @@ b.BackgroundColor3=Color3.fromRGB(60,60,72)
 end
 end)
 end
-hold(upBtn,function(v) Fly.up=v end)
-hold(dnBtn,function(v) Fly.down=v end)
+hold(upBtn,function(v)Fly.up=v end)
+hold(dnBtn,function(v)Fly.down=v end)
 onBtn.MouseButton1Click:Connect(function()
 if MoveSettings.Fly then
 MoveSettings.Fly=false
@@ -1543,7 +1935,7 @@ MoveSettings.Fly=true
 startFly()
 end
 onBtn.BackgroundColor3=MoveSettings.Fly and Color3.fromRGB(50,160,90)or Color3.fromRGB(60,60,72)
-if flyUpd then flyUpd() end
+if flyUpd then flyUpd()end
 end)
 Fly.bar=bar
 Fly.onBtn=onBtn
@@ -1557,7 +1949,7 @@ end
 if Fly.onBtn then
 Fly.onBtn.BackgroundColor3=MoveSettings.Fly and Color3.fromRGB(50,160,90)or Color3.fromRGB(60,60,72)
 end
-if flyUpd then flyUpd() end
+if flyUpd then flyUpd()end
 end
 checkRow(page,"無限跳躍",L,function()return MoveSettings.InfiniteJump end,function(v)MoveSettings.InfiniteJump=v end,refs)
 local speedValBox=makeInput(page,"速度",L)
@@ -1571,12 +1963,12 @@ else
 speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)
 end
 end)
-table.insert(refs,function()speedValBox.Text=tostring(MoveSettings.WalkSpeedValue) end)
+table.insert(refs,function()speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)end)
 slider(page,"速度搖桿",L,function()return 16,500 end,1,function()return MoveSettings.WalkSpeedValue end,function(v)
 setWalkSpeedValue(v)
 end,refs)
 checkRow(page,"速度開關",L,function()return MoveSettings.WalkSpeedEnabled end,function(v)
-if v then startWalkSpeed() else stopWalkSpeed() end
+if v then startWalkSpeed()else stopWalkSpeed()end
 end,refs)
 local slideValBox=makeInput(page,"滑鏟",L)
 slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
@@ -1589,7 +1981,7 @@ else
 slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
 end
 end)
-table.insert(refs,function()slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed) end)
+table.insert(refs,function()slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)end)
 slider(page,"滑鏟速度搖桿",L,function()return 10,2000 end,1,function()return MoveSettings.SlideBoostSpeed end,function(v)
 MoveSettings.SlideBoostSpeed=math.clamp(math.floor(v),10,2000)
 end,refs)
@@ -1597,7 +1989,7 @@ checkRow(page,"滑鏟開關",L,function()return MoveSettings.SlideBoost end,func
 local flyRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
 local flyBox,flyPaint=switch(flyRow)
 u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="飛行",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},flyRow)
-flyUpd=function() flyPaint(MoveSettings.Fly and true or false) end
+flyUpd=function()flyPaint(MoveSettings.Fly and true or false)end
 flyUpd()
 table.insert(refs,flyUpd)
 flyBox.Activated:Connect(function()
@@ -1606,7 +1998,7 @@ flyUpd()
 end)
 checkRow(page,"穿牆",L,function()return MoveSettings.Noclip end,function(v)
 MoveSettings.Noclip=v
-if v then startNoclip() else stopNoclip() end
+if v then startNoclip()else stopNoclip()end
 end,refs)
 local flyWBox=makeInput(page,"飛行條寬度",L)
 flyWBox.Text=tostring(flyBarW)
@@ -1615,7 +2007,7 @@ local v=tonumber(flyWBox.Text)
 if v then
 flyBarW=math.clamp(math.floor(v),80,600)
 flyWBox.Text=tostring(flyBarW)
-if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH) end
+if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH)end
 else
 flyWBox.Text=tostring(flyBarW)
 end
@@ -1627,7 +2019,7 @@ local v=tonumber(flyHBox.Text)
 if v then
 flyBarH=math.clamp(math.floor(v),24,300)
 flyHBox.Text=tostring(flyBarH)
-if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH) end
+if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH)end
 else
 flyHBox.Text=tostring(flyBarH)
 end
@@ -1638,21 +2030,677 @@ MoveSettings.WalkSpeedEnabled=false
 MoveSettings.Fly=false
 MoveSettings.Noclip=false
 for _,c in ipairs(Move.conns)do
-pcall(function() c:Disconnect() end)
+pcall(function()c:Disconnect()end)
 end
 table.clear(Move.conns)
-if Move.walkListener then pcall(function() Move.walkListener:Disconnect() end) Move.walkListener=nil end
-if Move.walkChar then pcall(function() Move.walkChar:Disconnect() end) Move.walkChar=nil end
-if Move.jumpConn then pcall(function() Move.jumpConn:Disconnect() end) Move.jumpConn=nil end
-if Move.slideConn then pcall(function() Move.slideConn:Disconnect() end) Move.slideConn=nil end
+if Move.walkListener then pcall(function()Move.walkListener:Disconnect()end)Move.walkListener=nil end
+if Move.walkChar then pcall(function()Move.walkChar:Disconnect()end)Move.walkChar=nil end
+if Move.jumpConn then pcall(function()Move.jumpConn:Disconnect()end)Move.jumpConn=nil end
+if Move.slideConn then pcall(function()Move.slideConn:Disconnect()end)Move.slideConn=nil end
 if Move.speedHooked and Move.origNewIndex and hookmetamethod then
-pcall(function() hookmetamethod(game,"__newindex",Move.origNewIndex) end)
+pcall(function()hookmetamethod(game,"__newindex",Move.origNewIndex)end)
 end
 Move.speedHooked=false
 Move.origNewIndex=nil
 pcall(stopWalkSpeed)
 pcall(stopFly)
 pcall(stopNoclip)
+end)
+end
+local function buildCombat(page)
+local FEATURE_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E6%88%B0%E9%AC%A5%E9%A0%81"
+local featureLoaded=false
+local states={aim=false,reload=false,nocd=false,muzzle=false,shake=false}
+local bodyMode="Head"
+local refs={}
+local L=newLayout()
+local function loadFeature()
+if featureLoaded then return true end
+local ok,err=pcall(function()
+loadstring(game:HttpGet(FEATURE_URL))()
+end)
+if not ok then
+warn("[CombatCheck] 功能加載失敗: "..tostring(err))
+return false
+end
+featureLoaded=true
+return true
+end
+local aimRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
+local aimBox,aimPaint=switch(aimRow)
+u("TextLabel",{Size=UDim2.new(1,-70,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="自瞄",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},aimRow)
+local bodyBtn=u("TextButton",{Size=UDim2.fromOffset(28,18),Position=UDim2.new(1,-30,.5,-9),BackgroundColor3=ELc,Text="頭",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},aimRow)
+rc(bodyBtn,5)
+st(bodyBtn,GR,1,.5)
+local function aimUpd()aimPaint(states.aim and true or false)end
+aimUpd()
+table.insert(refs,aimUpd)
+aimBox.Activated:Connect(function()
+if not states.aim then
+if not loadFeature()then return end
+if getgenv().CombatAimStart then
+getgenv().CombatAimStart()
+if getgenv().CombatAimSetBody then pcall(getgenv().CombatAimSetBody,bodyMode)end
+states.aim=true
+end
+else
+if getgenv().CombatAimStop then pcall(getgenv().CombatAimStop)end
+states.aim=false
+end
+aimUpd()
+end)
+bodyBtn.MouseButton1Click:Connect(function()
+bodyMode=(bodyMode=="Head")and"Body"or"Head"
+bodyBtn.Text=(bodyMode=="Head")and"頭"or"身"
+if featureLoaded and getgenv().CombatAimSetBody then
+pcall(getgenv().CombatAimSetBody,bodyMode)
+end
+end)
+checkRow(page,"自動換彈",L,function()return states.reload end,function(v)
+if v then
+if not loadFeature()then return end
+if getgenv().CombatAutoReloadStart then
+getgenv().CombatAutoReloadStart()
+states.reload=true
+end
+else
+if getgenv().CombatAutoReloadStop then pcall(getgenv().CombatAutoReloadStop)end
+states.reload=false
+end
+end,refs)
+checkRow(page,"無冷卻",L,function()return states.nocd end,function(v)
+if v then
+if not loadFeature()then return end
+if getgenv().CombatNoCdStart then
+getgenv().CombatNoCdStart()
+states.nocd=true
+end
+else
+if getgenv().CombatNoCdStop then pcall(getgenv().CombatNoCdStop)end
+states.nocd=false
+end
+end,refs)
+checkRow(page,"槍口火焰",L,function()return states.muzzle end,function(v)
+if v then
+if not loadFeature()then return end
+if getgenv().CombatNoMuzzleStart then
+getgenv().CombatNoMuzzleStart()
+states.muzzle=true
+end
+else
+if getgenv().CombatNoMuzzleStop then pcall(getgenv().CombatNoMuzzleStop)end
+states.muzzle=false
+end
+end,refs)
+checkRow(page,"畫面抖動",L,function()return states.shake end,function(v)
+if v then
+if not loadFeature()then return end
+if getgenv().CombatNoShakeStart then
+getgenv().CombatNoShakeStart()
+states.shake=true
+end
+else
+if getgenv().CombatNoShakeStop then pcall(getgenv().CombatNoShakeStop)end
+states.shake=false
+end
+end,refs)
+getgenv().__combatSer=function()
+return{
+aim=states.aim,reload=states.reload,nocd=states.nocd,
+muzzle=states.muzzle,shake=states.shake,bodyMode=bodyMode,
+}
+end
+getgenv().__combatApply=function(st)
+if type(st)~="table"then return end
+if type(st.bodyMode)=="string"then
+bodyMode=st.bodyMode
+bodyBtn.Text=(bodyMode=="Head")and"頭"or"身"
+end
+if type(st.aim)=="boolean"then
+if st.aim and not states.aim then
+if loadFeature()then
+if getgenv().CombatAimStart then
+getgenv().CombatAimStart()
+if getgenv().CombatAimSetBody then pcall(getgenv().CombatAimSetBody,bodyMode)end
+states.aim=true
+end
+end
+elseif not st.aim and states.aim then
+if getgenv().CombatAimStop then pcall(getgenv().CombatAimStop)end
+states.aim=false
+end
+end
+if type(st.reload)=="boolean"then
+if st.reload and not states.reload then
+if loadFeature()and getgenv().CombatAutoReloadStart then
+getgenv().CombatAutoReloadStart()
+states.reload=true
+end
+elseif not st.reload and states.reload then
+if getgenv().CombatAutoReloadStop then pcall(getgenv().CombatAutoReloadStop)end
+states.reload=false
+end
+end
+if type(st.nocd)=="boolean"then
+if st.nocd and not states.nocd then
+if loadFeature()and getgenv().CombatNoCdStart then
+getgenv().CombatNoCdStart()
+states.nocd=true
+end
+elseif not st.nocd and states.nocd then
+if getgenv().CombatNoCdStop then pcall(getgenv().CombatNoCdStop)end
+states.nocd=false
+end
+end
+if type(st.muzzle)=="boolean"then
+if st.muzzle and not states.muzzle then
+if loadFeature()and getgenv().CombatNoMuzzleStart then
+getgenv().CombatNoMuzzleStart()
+states.muzzle=true
+end
+elseif not st.muzzle and states.muzzle then
+if getgenv().CombatNoMuzzleStop then pcall(getgenv().CombatNoMuzzleStop)end
+states.muzzle=false
+end
+end
+if type(st.shake)=="boolean"then
+if st.shake and not states.shake then
+if loadFeature()and getgenv().CombatNoShakeStart then
+getgenv().CombatNoShakeStart()
+states.shake=true
+end
+elseif not st.shake and states.shake then
+if getgenv().CombatNoShakeStop then pcall(getgenv().CombatNoShakeStop)end
+states.shake=false
+end
+end
+for _,fn in ipairs(refs)do pcall(fn)end
+end
+getgenv().__combatReset=function()
+states.aim=false
+states.reload=false
+states.nocd=false
+states.muzzle=false
+states.shake=false
+bodyMode="Head"
+bodyBtn.Text="頭"
+for _,fn in ipairs(refs)do pcall(fn)end
+end
+table.insert(onClose,function()
+if states.aim and getgenv().CombatAimStop then pcall(getgenv().CombatAimStop)end
+if states.reload and getgenv().CombatAutoReloadStop then pcall(getgenv().CombatAutoReloadStop)end
+if states.nocd and getgenv().CombatNoCdStop then pcall(getgenv().CombatNoCdStop)end
+if states.muzzle and getgenv().CombatNoMuzzleStop then pcall(getgenv().CombatNoMuzzleStop)end
+if states.shake and getgenv().CombatNoShakeStop then pcall(getgenv().CombatNoShakeStop)end
+end)
+end
+local function buildSkin(page)
+local FEATURE_URL="https://raw.githubusercontent.com/soprsopgseropu-boop/rivals-/refs/heads/main/%E5%85%A8%E7%9A%AE%E8%86%9A%E5%85%A8%E6%AD%A6%E5%99%A8.Lua"
+local featureLoaded=false
+local skinRunning=false
+local wepRunning=false
+local refs={}
+local L=newLayout()
+local function loadFeature()
+if featureLoaded then return true end
+local ok,err=pcall(function()
+loadstring(game:HttpGet(FEATURE_URL))()
+end)
+if not ok then
+warn("[SkinWep] 加載失敗: "..tostring(err))
+return false
+end
+featureLoaded=true
+return true
+end
+local skinBtn=makeButton(page,"全皮膚：關",L,function()
+if not skinRunning then
+if not loadFeature()then return end
+if getgenv().FullSkinStart then
+pcall(getgenv().FullSkinStart)
+skinRunning=true
+else
+warn("[SkinWep] FullSkinStart 不存在")
+end
+else
+if getgenv().FullSkinStop then pcall(getgenv().FullSkinStop)end
+skinRunning=false
+end
+end)
+table.insert(refs,function()
+if skinRunning then
+skinBtn.Text="全皮膚：開"
+skinBtn.BackgroundColor3=W
+skinBtn.TextColor3=BK
+else
+skinBtn.Text="全皮膚：關"
+skinBtn.BackgroundColor3=ELc
+skinBtn.TextColor3=W
+end
+end)
+local wepBtn=makeButton(page,"全武器：關",L,function()
+if not wepRunning then
+if not loadFeature()then return end
+if getgenv().FullWeaponStart then
+pcall(getgenv().FullWeaponStart)
+wepRunning=true
+else
+warn("[SkinWep] FullWeaponStart 不存在")
+end
+else
+if getgenv().FullWeaponStop then pcall(getgenv().FullWeaponStop)end
+wepRunning=false
+end
+end)
+table.insert(refs,function()
+if wepRunning then
+wepBtn.Text="全武器：開"
+wepBtn.BackgroundColor3=W
+wepBtn.TextColor3=BK
+else
+wepBtn.Text="全武器：關"
+wepBtn.BackgroundColor3=ELc
+wepBtn.TextColor3=W
+end
+end)
+local lagBtn=makeButton(page,"減卡頓：關",L,function()
+if LagClear.active then
+lagDisable()
+else
+lagEnable()
+end
+end)
+table.insert(refs,function()
+if LagClear.active then
+lagBtn.Text="減卡頓：開"
+lagBtn.BackgroundColor3=W
+lagBtn.TextColor3=BK
+else
+lagBtn.Text="減卡頓：關"
+lagBtn.BackgroundColor3=ELc
+lagBtn.TextColor3=W
+end
+end)
+getgenv().__skinSer=function()
+return{
+skin=skinRunning,wep=wepRunning,lag=LagClear.active,
+}
+end
+getgenv().__skinApply=function(st)
+if type(st)~="table"then return end
+if type(st.skin)=="boolean"then
+if st.skin and not skinRunning then
+if loadFeature()and getgenv().FullSkinStart then
+pcall(getgenv().FullSkinStart)
+skinRunning=true
+end
+elseif not st.skin and skinRunning then
+if getgenv().FullSkinStop then pcall(getgenv().FullSkinStop)end
+skinRunning=false
+end
+end
+if type(st.wep)=="boolean"then
+if st.wep and not wepRunning then
+if loadFeature()and getgenv().FullWeaponStart then
+pcall(getgenv().FullWeaponStart)
+wepRunning=true
+end
+elseif not st.wep and wepRunning then
+if getgenv().FullWeaponStop then pcall(getgenv().FullWeaponStop)end
+wepRunning=false
+end
+end
+if type(st.lag)=="boolean"then
+if st.lag and not LagClear.active then
+lagEnable()
+elseif not st.lag and LagClear.active then
+lagDisable()
+end
+end
+for _,fn in ipairs(refs)do pcall(fn)end
+end
+getgenv().__skinReset=function()
+skinRunning=false
+wepRunning=false
+if LagClear.active then lagDisable()end
+for _,fn in ipairs(refs)do pcall(fn)end
+end
+table.insert(onClose,function()
+if skinRunning and getgenv().FullSkinStop then pcall(getgenv().FullSkinStop)end
+if wepRunning and getgenv().FullWeaponStop then pcall(getgenv().FullWeaponStop)end
+if LagClear.active then lagDisable()end
+end)
+end
+local function buildESP(page)
+local S={
+ESP=false,
+Name=false,
+Health=false,
+Outline=false,
+Weapon=false,
+NameColor=Color3.fromRGB(255,255,255),
+HealthColor=Color3.fromRGB(46,170,110),
+OutlineColor=Color3.fromRGB(255,255,255),
+}
+local FighterController
+pcall(function()
+FighterController=require(lp.PlayerScripts:WaitForChild("Controllers"):WaitForChild("FighterController"))
+end)
+local ItemLibrary
+pcall(function()
+ItemLibrary=require(ReplicatedStorage.Modules:WaitForChild("ItemLibrary"))
+end)
+local L=newLayout()
+local refs={}
+local function cleanAsset(id)
+if type(id)=="number"then return"rbxassetid://"..tostring(id)end
+if type(id)~="string"or id==""then return nil end
+if id:find("rbxassetid://",1,true)then return id end
+if tonumber(id)then return"rbxassetid://"..id end
+return nil
+end
+local function findIconInTable(t)
+if type(t)~="table"then return nil end
+for k,v in pairs(t)do
+local lk=string.lower(tostring(k))
+if(lk:find("icon")or lk:find("image")or lk:find("texture")or lk:find("asset"))and(type(v)=="string"or type(v)=="number")then
+local asset=cleanAsset(v)
+if asset then return asset end
+end
+end
+return nil
+end
+local function getWeaponInfo(plr,char)
+local name,icon=nil,nil
+if FighterController then
+local ok,objs=pcall(function()return FighterController.Objects end)
+if ok and objs then
+for _,fighter in pairs(objs)do
+if fighter and fighter.Player==plr then
+local item=fighter.EquippedItem
+if item then
+local info=item.Info
+name=(info and(info.Name or info.DisplayName or info.WeaponName))or(item.Data and(item.Data.DisplayName or item.Data.Name))or item.Name
+if info then
+icon=cleanAsset(info.Icon or info.Image or info.WeaponIcon or info.TextureId or info.AssetId or info.ViewmodelImage)
+if not icon then icon=findIconInTable(info)end
+end
+if not icon and item.Data then
+icon=findIconInTable(item.Data)
+end
+end
+break
+end
+end
+end
+end
+if not name and char then
+local tool=char:FindFirstChildOfClass("Tool")
+if tool then
+name=tool.Name
+icon=icon or cleanAsset(tool.TextureId)
+end
+end
+if name and ItemLibrary and ItemLibrary.Items then
+local info=ItemLibrary.Items[name]
+if type(info)=="table"then
+if not icon then
+icon=cleanAsset(info.Icon or info.Image or info.WeaponIcon or info.TextureId or info.AssetId or info.ViewmodelImage)
+if not icon then icon=findIconInTable(info)end
+end
+if not name or name==""then
+name=info.Name or info.DisplayName
+end
+end
+end
+if name then
+local lower=string.lower(tostring(name))
+if lower==""or lower=="tool"or lower=="model"or lower=="item"or lower=="weapon"then
+name=nil
+end
+end
+return name,icon
+end
+local tracked={}
+local function createTag(plr,char)
+local head=char:FindFirstChild("Head")or char:FindFirstChild("HumanoidRootPart")
+if not head then return end
+local bb=n("BillboardGui",{
+Name="ESP_Tag",
+Size=UDim2.fromOffset(180,84),
+StudsOffset=Vector3.new(0,2.8,0),
+AlwaysOnTop=true,
+MaxDistance=math.huge,
+Enabled=false,
+},head)
+local hl=n("Highlight",{
+Name="ESP_HL",
+Adornee=char,
+FillTransparency=1,
+OutlineTransparency=0,
+DepthMode=Enum.HighlightDepthMode.AlwaysOnTop,
+Enabled=false,
+},char)
+local nameLbl=n("TextLabel",{
+Size=UDim2.new(1,0,0,16),
+Position=UDim2.fromOffset(0,0),
+BackgroundTransparency=1,
+Text="",
+TextColor3=S.NameColor,
+TextStrokeColor3=Color3.new(0,0,0),
+TextStrokeTransparency=0,
+TextSize=13,
+Font=Enum.Font.GothamBold,
+Visible=false,
+},bb)
+local hpFrame=n("Frame",{
+Size=UDim2.new(0,104,0,6),
+Position=UDim2.fromOffset(38,18),
+BackgroundColor3=Color3.fromRGB(20,20,20),
+BorderSizePixel=0,
+Visible=false,
+},bb)
+rc(hpFrame,3)
+local hpFill=n("Frame",{
+Size=UDim2.new(1,0,1,0),
+BackgroundColor3=S.HealthColor,
+BorderSizePixel=0,
+},hpFrame)
+rc(hpFill,3)
+local hpLbl=n("TextLabel",{
+Size=UDim2.new(1,0,0,14),
+Position=UDim2.fromOffset(0,25),
+BackgroundTransparency=1,
+Text="",
+TextColor3=S.HealthColor,
+TextStrokeColor3=Color3.new(0,0,0),
+TextStrokeTransparency=0,
+TextSize=11,
+Font=Enum.Font.Code,
+Visible=false,
+},bb)
+local wepFrame=n("Frame",{
+Size=UDim2.new(1,0,0,20),
+Position=UDim2.fromOffset(0,42),
+BackgroundTransparency=1,
+Visible=false,
+},bb)
+local wepIcon=n("ImageLabel",{
+Size=UDim2.fromOffset(38,18),
+Position=UDim2.fromOffset(28,1),
+BackgroundTransparency=1,
+Image="",
+ScaleType=Enum.ScaleType.Fit,
+Visible=false,
+},wepFrame)
+local wepLbl=n("TextLabel",{
+Size=UDim2.new(0,86,1,0),
+Position=UDim2.fromOffset(68,0),
+BackgroundTransparency=1,
+Text="",
+TextColor3=Color3.fromRGB(225,225,225),
+TextStrokeColor3=Color3.new(0,0,0),
+TextStrokeTransparency=0,
+TextSize=11,
+Font=Enum.Font.GothamBold,
+TextXAlignment=Enum.TextXAlignment.Left,
+},wepFrame)
+tracked[plr]={
+char=char,bb=bb,hl=hl,
+nameLbl=nameLbl,hpFrame=hpFrame,hpFill=hpFill,hpLbl=hpLbl,
+wepFrame=wepFrame,wepIcon=wepIcon,wepLbl=wepLbl,
+}
+end
+local function removeTag(plr)
+local t=tracked[plr]
+if t then
+if t.bb then t.bb:Destroy()end
+if t.hl then t.hl:Destroy()end
+tracked[plr]=nil
+end
+end
+local function bindPlayer(plr)
+if plr==lp then return end
+local function onChar(char)
+removeTag(plr)
+char:WaitForChild("Head",5)
+createTag(plr,char)
+end
+if plr.Character then
+task.spawn(onChar,plr.Character)
+end
+plr.CharacterAdded:Connect(onChar)
+plr.CharacterRemoving:Connect(function()
+removeTag(plr)
+end)
+end
+for _,p in ipairs(Players:GetPlayers())do
+bindPlayer(p)
+end
+Players.PlayerAdded:Connect(bindPlayer)
+Players.PlayerRemoving:Connect(removeTag)
+local acc=0
+local espConn
+espConn=RunService.RenderStepped:Connect(function(dt)
+acc+=dt
+local doSlow=acc>=0.05
+if doSlow then acc=0 end
+for plr,t in pairs(tracked)do
+if not t.char or not t.char.Parent then
+removeTag(plr)
+continue
+end
+if not S.ESP then
+t.bb.Enabled=false
+t.hl.Enabled=false
+continue
+end
+local hum2=t.char:FindFirstChildOfClass("Humanoid")
+if not hum2 or hum2.Health<=0 then
+t.bb.Enabled=false
+t.hl.Enabled=false
+continue
+end
+t.bb.Enabled=true
+if S.Outline then
+t.hl.Enabled=true
+t.hl.OutlineColor=S.OutlineColor
+t.hl.OutlineTransparency=0
+else
+t.hl.Enabled=false
+end
+if S.Name then
+local realName=plr.DisplayName
+if not realName or realName==""then realName=plr.Name end
+if realName and realName~=""then
+t.nameLbl.Visible=true
+t.nameLbl.Text=realName
+t.nameLbl.TextColor3=S.NameColor
+else
+t.nameLbl.Visible=false
+end
+else
+t.nameLbl.Visible=false
+end
+if S.Health then
+t.hpFrame.Visible=true
+t.hpLbl.Visible=true
+local maxHp=math.max(hum2.MaxHealth,1)
+local ratio=math.clamp(hum2.Health/maxHp,0,1)
+t.hpFill.Size=UDim2.new(ratio,0,1,0)
+t.hpFill.BackgroundColor3=S.HealthColor
+t.hpLbl.Text=string.format("HP %d",math.floor(hum2.Health+0.5))
+t.hpLbl.TextColor3=S.HealthColor
+else
+t.hpFrame.Visible=false
+t.hpLbl.Visible=false
+end
+if S.Weapon then
+if doSlow then
+local wName,wIcon=getWeaponInfo(plr,t.char)
+t._wName=wName
+t._wIcon=wIcon
+end
+local wName,wIcon=t._wName,t._wIcon
+if wName then
+t.wepFrame.Visible=true
+t.wepLbl.Text=wName
+if wIcon then
+t.wepIcon.Image=wIcon
+t.wepIcon.Visible=true
+else
+t.wepIcon.Visible=false
+end
+else
+t.wepFrame.Visible=false
+end
+else
+t.wepFrame.Visible=false
+end
+end
+end)
+checkRow(page,"透視",L,function()return S.ESP end,function(v)S.ESP=v end,refs)
+checkRow(page,"名稱",L,function()return S.Name end,function(v)S.Name=v end,refs)
+colorRow(page,"名稱顏色",L,function()return S.NameColor end,function(c)S.NameColor=c end,refs)
+checkRow(page,"血量",L,function()return S.Health end,function(v)S.Health=v end,refs)
+colorRow(page,"血量顏色",L,function()return S.HealthColor end,function(c)S.HealthColor=c end,refs)
+checkRow(page,"輪廓",L,function()return S.Outline end,function(v)S.Outline=v end,refs)
+colorRow(page,"輪廓顏色",L,function()return S.OutlineColor end,function(c)S.OutlineColor=c end,refs)
+checkRow(page,"武器",L,function()return S.Weapon end,function(v)S.Weapon=v end,refs)
+getgenv().__espSer=function()
+return{
+ESP=S.ESP,Name=S.Name,Health=S.Health,Outline=S.Outline,Weapon=S.Weapon,
+NameColor={R=S.NameColor.R,G=S.NameColor.G,B=S.NameColor.B},
+HealthColor={R=S.HealthColor.R,G=S.HealthColor.G,B=S.HealthColor.B},
+OutlineColor={R=S.OutlineColor.R,G=S.OutlineColor.G,B=S.OutlineColor.B},
+}
+end
+getgenv().__espApply=function(st)
+if type(st)~="table"then return end
+if type(st.ESP)=="boolean"then S.ESP=st.ESP end
+if type(st.Name)=="boolean"then S.Name=st.Name end
+if type(st.Health)=="boolean"then S.Health=st.Health end
+if type(st.Outline)=="boolean"then S.Outline=st.Outline end
+if type(st.Weapon)=="boolean"then S.Weapon=st.Weapon end
+if type(st.NameColor)=="table"then S.NameColor=Color3.new(st.NameColor.R,st.NameColor.G,st.NameColor.B)end
+if type(st.HealthColor)=="table"then S.HealthColor=Color3.new(st.HealthColor.R,st.HealthColor.G,st.HealthColor.B)end
+if type(st.OutlineColor)=="table"then S.OutlineColor=Color3.new(st.OutlineColor.R,st.OutlineColor.G,st.OutlineColor.B)end
+for _,fn in ipairs(refs)do pcall(fn)end
+end
+getgenv().__espReset=function()
+S.ESP=false
+S.Name=false
+S.Health=false
+S.Outline=false
+S.Weapon=false
+S.NameColor=Color3.fromRGB(255,255,255)
+S.HealthColor=Color3.fromRGB(46,170,110)
+S.OutlineColor=Color3.fromRGB(255,255,255)
+for _,fn in ipairs(refs)do pcall(fn)end
+end
+table.insert(onClose,function()
+if espConn then pcall(function()espConn:Disconnect()end)end
+for plr,_ in pairs(tracked)do removeTag(plr)end
 end)
 end
 local function buildBulletTrail(page)
@@ -1695,7 +2743,7 @@ local h2,s2,v2=b:ToHSV()
 return Color3.fromHSV(lerpHue(h1,h2,t),s1+(s2-s1)*t,v1+(v2-v1)*t)
 end
 local function mixColor(t)
-if T.rainbow then return Color3.fromHSV((t+tick()*0.35)%1,.85,1) end
+if T.rainbow then return Color3.fromHSV((t+tick()*0.35)%1,.85,1)end
 t=math.clamp(t,0,1)
 local r=math.clamp(T.colorRatio/100,0.01,0.99)
 local k
@@ -1708,7 +2756,7 @@ return lerpColorSmooth(T.colorA,T.colorB,k)
 end
 local function perp(d)
 local uu=Vector3.new(0,1,0)
-if math.abs(d:Dot(uu))>0.99 then uu=Vector3.new(1,0,0) end
+if math.abs(d:Dot(uu))>0.99 then uu=Vector3.new(1,0,0)end
 local right=d:Cross(uu).Unit
 return d:Cross(right).Unit
 end
@@ -1871,7 +2919,7 @@ end
 end
 RunService.Heartbeat:Wait()
 end
-if folder.Parent then folder:Destroy() end
+if folder.Parent then folder:Destroy()end
 end)
 end
 local function findMuzzle(ch,cam)
@@ -1927,7 +2975,7 @@ pcall(function()
 if hookmetamethod and checkcaller and getnamecallmethod then
 local old
 old=hookmetamethod(game,"__namecall",function(self,...)
-if not checkcaller() and getnamecallmethod()=="FireServer" and typeof(self)=="Instance" then
+if not checkcaller()and getnamecallmethod()=="FireServer"and typeof(self)=="Instance"then
 local nm=self.Name:lower()
 if nm:find("useitem")or nm:find("attack")or nm:find("shoot")or nm:find("fire")then
 task.defer(doShot)
@@ -1953,7 +3001,7 @@ local okAmmo,ammo=pcall(function()return item:Get("Ammo")end)
 if not okAmmo then
 okAmmo,ammo=pcall(function()return item.Data and item.Data.Ammo end)
 end
-if okAmmo and type(ammo)=="number" then
+if okAmmo and type(ammo)=="number"then
 if T.lastAmmo and ammo<T.lastAmmo then
 doShot()
 end
@@ -2232,7 +3280,7 @@ end
 end
 end
 for _,fn in ipairs(refs)do pcall(fn)end
-if rebuildExtraUI then rebuildExtraUI() end
+if rebuildExtraUI then rebuildExtraUI()end
 end
 local function loadPresetFile()
 if not(isfile and readfile)then return end
@@ -2337,7 +3385,7 @@ gg.ringStroke=rst
 gg.root.Visible=false
 return gg
 end
-for i=1,20 do trailGhosts[i]=newTrailGhost() end
+for i=1,20 do trailGhosts[i]=newTrailGhost()end
 local extraFrames={}
 local hiddenVanilla={}
 local vanillaHidden=false
@@ -2405,12 +3453,12 @@ end
 local function renderExtraComponents(trans,rbOn,rbColor,k)
 for i=#extraFrames,1,-1 do
 local ef=extraFrames[i]
-if ef and ef.parent then ef.parent:Destroy() end
+if ef and ef.parent then ef.parent:Destroy()end
 extraFrames[i]=nil
 end
 for idx,comp in ipairs(S.extraComponents)do
 local cont=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(HS,HS),BackgroundTransparency=1},extraHolder)
-local kind=comp.kind or "circle"
+local kind=comp.kind or"circle"
 local sz=math.abs(comp.size or 30)*k
 local th=math.abs(comp.thick or 2)*k
 local gap=math.abs(comp.gap or 0)*k
@@ -2567,7 +3615,7 @@ local function regRainbow(stt,tr)table.insert(rainbowTargets,{stt,tr or .5})end
 local function crossBtn(text,cb)
 local b=makeButton(page,text,L,cb)
 local stt=b:FindFirstChildOfClass("UIStroke")
-if stt then regRainbow(stt,.6) end
+if stt then regRainbow(stt,.6)end
 return b
 end
 local function crossColor(text,key)
@@ -2784,7 +3832,7 @@ if extraRefBase then
 for i=#refs,extraRefBase+1,-1 do refs[i]=nil end
 end
 for i=1,#extraFrames do
-if extraFrames[i] and extraFrames[i].parent then extraFrames[i].parent:Destroy() end
+if extraFrames[i]and extraFrames[i].parent then extraFrames[i].parent:Destroy()end
 extraFrames[i]=nil
 end
 for idx,comp in ipairs(S.extraComponents)do
@@ -2799,11 +3847,11 @@ rebuildExtraUI()
 syncCurrentPreset()
 end
 end)
-local kind=comp.kind or "circle"
-if kind~="dot" then
+local kind=comp.kind or"circle"
+if kind~="dot"then
 slider(page,"大小",L,function()return LIMITS.min,LIMITS.max end,1,function()return comp.size or 30 end,function(v)comp.size=v syncCurrentPreset()end,refs)
 slider(page,"粗細",L,function()return LIMITS.min,LIMITS.max end,1,function()return comp.thick or 2 end,function(v)comp.thick=v syncCurrentPreset()end,refs)
-if kind=="cross"or kind=="slash" then
+if kind=="cross"or kind=="slash"then
 slider(page,"間隔",L,function()return LIMITS.min,LIMITS.max end,1,function()return comp.gap or 0 end,function(v)comp.gap=v syncCurrentPreset()end,refs)
 end
 else
@@ -2907,7 +3955,7 @@ if renderConn then pcall(function()renderConn:Disconnect()end)end
 pcall(function()overlayGui:Destroy()end)
 end)
 end
-for _,v in ipairs({{buildSpoof,7,"偽裝"},{buildSound,6,"音效"},{buildDance,8,"動作"},{buildMove,3,"移動"},{buildBulletTrail,9,"彈道"},{buildCrosshair,10,"準心"}})do
+for _,v in ipairs({{buildSpoof,7,"偽裝"},{buildSound,6,"音效"},{buildDance,8,"動作"},{buildMove,3,"移動"},{buildCombat,2,"戰鬥"},{buildSkin,5,"全皮膚"},{buildESP,4,"透視"},{buildBulletTrail,9,"彈道"},{buildCrosshair,10,"準心"}})do
 local ok,err=pcall(v[1],pgs[v[2]])
 if not ok then warn("[陰陽] "..v[3].."分頁建立失敗: "..tostring(err))end
 end
@@ -2919,38 +3967,28 @@ local Lighting=game:GetService("Lighting")
 local lp=Players.LocalPlayer
 local PlayerGui=lp:WaitForChild("PlayerGui")
 local host=gethui and gethui()or CoreGui
-
 for _,p in ipairs({host,CoreGui,PlayerGui})do
 pcall(function()local o=p:FindFirstChild("陰陽開場動畫")if o then o:Destroy()end end)
 end
-
 local W,BK=Color3.new(1,1,1),Color3.new(0,0,0)
 local BG=Color3.fromRGB(5,5,5)
 local GR=Color3.fromRGB(160,160,160)
-
 local function n(c,p,r)local o=Instance.new(c)for k,v in pairs(p)do o[k]=v end o.Parent=r return o end
 local function rc(o,r)n("UICorner",{CornerRadius=UDim.new(0,r)},o)end
-
 local g=n("ScreenGui",{Name="陰陽開場動畫",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2147483647,ZIndexBehavior=Enum.ZIndexBehavior.Global})
 if not pcall(function()g.Parent=host end)then g.Parent=PlayerGui end
-
 local blur=Instance.new("BlurEffect")
 blur.Size=0
 blur.Parent=Lighting
 table.insert(onClose,function()blur:Destroy()g:Destroy()end)
-
 local bg=n("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=BG,BackgroundTransparency=1,BorderSizePixel=0},g)
-
 local flash=n("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=W,BackgroundTransparency=1,BorderSizePixel=0,ZIndex=50},g)
-
 local ring1=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0},bg)
 rc(ring1,999)
 local ring1Stroke=n("UIStroke",{Color=W,Thickness=3,Transparency=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},ring1)
-
 local ring2=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0},bg)
 rc(ring2,999)
 local ring2Stroke=n("UIStroke",{Color=GR,Thickness=1.5,Transparency=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},ring2)
-
 local raysHolder=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1},bg)
 local RAY_COUNT=16
 local RAY_COLORS={W,GR}
@@ -2964,7 +4002,6 @@ local ray=n("Frame",{AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.5,.
 n("UIGradient",{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})},ray)
 rays[i]={frame=ray,thick=thick,len=190+((i*37)%41)}
 end
-
 local taiji=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1},bg)
 local half=n("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=W,BorderSizePixel=0},taiji)
 rc(half,999)
@@ -2980,21 +4017,16 @@ local s=n("Frame",{Size=UDim2.fromScale(.5,.5),Position=UDim2.fromScale(.25,d[1]
 rc(s,999)
 rc(n("Frame",{Size=UDim2.fromScale(.25,.25),Position=UDim2.fromScale(.375,.375),BackgroundColor3=d[3],BorderSizePixel=0},s),999)
 end
-
 local glowRing=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0},bg)
 rc(glowRing,999)
 local glowStroke=n("UIStroke",{Color=W,Thickness=6,Transparency=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},glowRing)
-
 local titleHolder=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,0,.5,110),Size=UDim2.fromOffset(400,46),BackgroundTransparency=1},bg)
 local title=n("TextLabel",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text="himyoubaba",TextColor3=W,TextTransparency=1,TextSize=10,Font=Enum.Font.GothamBlack},titleHolder)
 local titleStroke=n("UIStroke",{Color=BK,Thickness=1.5,Transparency=1},title)
 local titleGlow=n("UIStroke",{Color=W,Thickness=3,Transparency=1},title)
-
 local line1=n("Frame",{AnchorPoint=Vector2.new(1,.5),Position=UDim2.new(.5,-90,.5,110),Size=UDim2.fromOffset(0,1),BackgroundColor3=W,BackgroundTransparency=1,BorderSizePixel=0},bg)
 local line2=n("Frame",{AnchorPoint=Vector2.new(0,.5),Position=UDim2.new(.5,90,.5,110),Size=UDim2.fromOffset(0,1),BackgroundColor3=W,BackgroundTransparency=1,BorderSizePixel=0},bg)
-
 local sub=n("TextLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,0,.5,150),Size=UDim2.fromOffset(300,18),BackgroundTransparency=1,Text="陰　陽",TextColor3=GR,TextTransparency=1,TextSize=13,Font=Enum.Font.GothamBold},bg)
-
 local spinning=true
 task.spawn(function()
 while spinning and g.Parent do
@@ -3005,50 +4037,39 @@ raysHolder.Rotation=(raysHolder.Rotation+.8)%360
 task.wait(.03)
 end
 end)
-
 local function tw2(o,t,p,s,d)TS:Create(o,TweenInfo.new(t,s or Enum.EasingStyle.Quad,d or Enum.EasingDirection.Out),p):Play()end
-
 task.spawn(function()
 tw2(blur,.15,{Size=28},Enum.EasingStyle.Quad)
 tw2(bg,.2,{BackgroundTransparency=.55})
 task.wait(.05)
-
 tw2(flash,.08,{BackgroundTransparency=.1})
 task.wait(.08)
 tw2(flash,.35,{BackgroundTransparency=1})
-
 for i,r in ipairs(rays)do
 task.spawn(function()
 task.wait((i-1)*.012)
 tw2(r.frame,.4+((i%5)*.03),{Size=UDim2.fromOffset(r.thick,r.len),BackgroundTransparency=.25},Enum.EasingStyle.Quad)
 end)
 end
-
 tw2(taiji,.55,{Size=UDim2.fromOffset(110,110)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
 tw2(taijiStroke,.4,{Transparency=.2})
 task.wait(.15)
-
 tw2(ring1,.6,{Size=UDim2.fromOffset(180,180)},Enum.EasingStyle.Quad)
 tw2(ring1Stroke,.6,{Transparency=.15})
 tw2(ring2,.7,{Size=UDim2.fromOffset(210,210)},Enum.EasingStyle.Quad)
 tw2(ring2Stroke,.7,{Transparency=.5})
-
 task.wait(.3)
-
 for _,r in ipairs(rays)do
 tw2(r.frame,.6,{BackgroundTransparency=.55})
 end
-
 tw2(glowRing,.4,{Size=UDim2.fromOffset(130,130)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
 tw2(glowStroke,.4,{Transparency=.4})
 task.wait(.1)
 tw2(glowStroke,.5,{Transparency=1})
-
 task.wait(.1)
 tw2(line1,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
 tw2(line2,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
 tw2(titleHolder,.4,{Size=UDim2.fromOffset(400,46)})
-
 local sizeTween=TS:Create(title,TweenInfo.new(.5,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{TextSize=26})
 sizeTween:Play()
 tw2(title,.5,{TextTransparency=0})
@@ -3056,12 +4077,9 @@ tw2(titleStroke,.5,{Transparency=.2})
 tw2(titleGlow,.3,{Transparency=.4})
 task.wait(.2)
 tw2(titleGlow,.5,{Transparency=1})
-
 task.wait(.2)
 tw2(sub,.5,{TextTransparency=0})
-
 task.wait(2.4)
-
 spinning=false
 tw2(blur,.5,{Size=0})
 tw2(bg,.5,{BackgroundTransparency=1})
@@ -3073,7 +4091,6 @@ tw2(titleStroke,.35,{Transparency=1})
 tw2(sub,.35,{TextTransparency=1})
 tw2(line1,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
 tw2(line2,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
-
 task.wait(.6)
 blur:Destroy()
 g:Destroy()
