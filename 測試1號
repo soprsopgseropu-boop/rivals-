@@ -83,6 +83,41 @@ pcall(applySpoof)
 end
 end
 end)
+local SetControlsRemote
+pcall(function()
+SetControlsRemote=ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Replication"):WaitForChild("Fighter"):WaitForChild("SetControls",10)
+end)
+local function detectDevice()
+if U.VREnabled then
+return "VR"
+end
+if U.TouchEnabled and not U.KeyboardEnabled then
+return "Touch"
+end
+if U.GamepadEnabled and not U.KeyboardEnabled and not U.TouchEnabled then
+return "Gamepad"
+end
+if U.TouchEnabled then
+return "Touch"
+end
+if U.GamepadEnabled then
+return "Gamepad"
+end
+return "MouseKeyboard"
+end
+local currentDevice=detectDevice()
+local DEVICES={
+{key="Touch",label="行動裝置"},
+{key="MouseKeyboard",label="電腦"},
+{key="Gamepad",label="遊戲手把"},
+{key="VR",label="VR"},
+}
+local function spoofDevice(deviceType)
+if not SetControlsRemote then return end
+pcall(function()
+SetControlsRemote:FireServer(deviceType)
+end)
+end
 local function n(c,p,r)local o=Instance.new(c)for k,v in pairs(p)do o[k]=v end o.Parent=r return o end
 local function u(c,p,r)p.ZIndex=p.ZIndex or Z return n(c,p,r)end
 local function rc(o,r)n("UICorner",{CornerRadius=UDim.new(0,r)},o)end
@@ -558,6 +593,29 @@ local b=makeButton(page,text,L,cb)
 table.insert(strokes,b:FindFirstChildOfClass("UIStroke"))
 return b
 end
+local devBar=u("ScrollingFrame",{Size=UDim2.new(1,-6,0,26),BackgroundColor3=ELc,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=W,ScrollBarImageTransparency=.5,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,LayoutOrder=L()},page)
+rc(devBar,8)st(devBar,GR,1,.6)
+n("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder,VerticalAlignment=Enum.VerticalAlignment.Center},devBar)
+n("UIPadding",{PaddingLeft=UDim.new(0,3),PaddingRight=UDim.new(0,3),PaddingTop=UDim.new(0,2),PaddingBottom=UDim.new(0,2)},devBar)
+local devBtns={}
+local function refreshDev()
+for _,d in ipairs(devBtns)do
+local sel=currentDevice==d.key
+d.btn.BackgroundColor3=sel and W or ELc
+d.btn.TextColor3=sel and BK or W
+end
+end
+for i,dev in ipairs(DEVICES)do
+local b=bt(dev.label,ELc,UDim2.fromOffset(62,22),nil,devBar,function()
+currentDevice=dev.key
+refreshDev()
+spoofDevice(dev.key)
+end)
+b.TextSize=10
+b.LayoutOrder=i
+table.insert(devBtns,{key=dev.key,btn=b})
+end
+refreshDev()
 checkRow(page,"啟用名字偽裝",L,function()return Settings.NameSpoof end,function(v)Settings.NameSpoof=v end,refs)
 local yourNameBox=makeInput(page,"你的名字",L)
 yourNameBox.Text=Settings.YourName
@@ -1288,7 +1346,10 @@ while tick()-fadeStart<fadeDur and folder.Parent do
 local k=(tick()-fadeStart)/fadeDur
 for _,sp in ipairs(segParts)do
 local p=sp.part
-if p.Parent then p.Transparency=math.clamp(baseOp+k*(1-baseOp),0,1) end
+if p.Parent then
+local tt=math.clamp(baseOp+k*(1-baseOp),0,1)
+if p.Transparency<tt then p.Transparency=tt end
+end
 end
 RunService.Heartbeat:Wait()
 end
@@ -2425,73 +2486,73 @@ task.wait(.03)
 end
 end)
 
-local function tw(o,t,p,s,d)TS:Create(o,TweenInfo.new(t,s or Enum.EasingStyle.Quad,d or Enum.EasingDirection.Out),p):Play()end
+local function tw2(o,t,p,s,d)TS:Create(o,TweenInfo.new(t,s or Enum.EasingStyle.Quad,d or Enum.EasingDirection.Out),p):Play()end
 
 task.spawn(function()
-tw(blur,.15,{Size=28},Enum.EasingStyle.Quad)
-tw(bg,.2,{BackgroundTransparency=.55})
+tw2(blur,.15,{Size=28},Enum.EasingStyle.Quad)
+tw2(bg,.2,{BackgroundTransparency=.55})
 task.wait(.05)
 
-tw(flash,.08,{BackgroundTransparency=.1})
+tw2(flash,.08,{BackgroundTransparency=.1})
 task.wait(.08)
-tw(flash,.35,{BackgroundTransparency=1})
+tw2(flash,.35,{BackgroundTransparency=1})
 
 for i,r in ipairs(rays)do
 task.spawn(function()
 task.wait((i-1)*.012)
-tw(r.frame,.4+((i%5)*.03),{Size=UDim2.fromOffset(r.thick,r.len),BackgroundTransparency=.25},Enum.EasingStyle.Quad)
+tw2(r.frame,.4+((i%5)*.03),{Size=UDim2.fromOffset(r.thick,r.len),BackgroundTransparency=.25},Enum.EasingStyle.Quad)
 end)
 end
 
-tw(taiji,.55,{Size=UDim2.fromOffset(110,110)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
-tw(taijiStroke,.4,{Transparency=.2})
+tw2(taiji,.55,{Size=UDim2.fromOffset(110,110)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
+tw2(taijiStroke,.4,{Transparency=.2})
 task.wait(.15)
 
-tw(ring1,.6,{Size=UDim2.fromOffset(180,180)},Enum.EasingStyle.Quad)
-tw(ring1Stroke,.6,{Transparency=.15})
-tw(ring2,.7,{Size=UDim2.fromOffset(210,210)},Enum.EasingStyle.Quad)
-tw(ring2Stroke,.7,{Transparency=.5})
+tw2(ring1,.6,{Size=UDim2.fromOffset(180,180)},Enum.EasingStyle.Quad)
+tw2(ring1Stroke,.6,{Transparency=.15})
+tw2(ring2,.7,{Size=UDim2.fromOffset(210,210)},Enum.EasingStyle.Quad)
+tw2(ring2Stroke,.7,{Transparency=.5})
 
 task.wait(.3)
 
 for _,r in ipairs(rays)do
-tw(r.frame,.6,{BackgroundTransparency=.55})
+tw2(r.frame,.6,{BackgroundTransparency=.55})
 end
 
-tw(glowRing,.4,{Size=UDim2.fromOffset(130,130)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
-tw(glowStroke,.4,{Transparency=.4})
+tw2(glowRing,.4,{Size=UDim2.fromOffset(130,130)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
+tw2(glowStroke,.4,{Transparency=.4})
 task.wait(.1)
-tw(glowStroke,.5,{Transparency=1})
+tw2(glowStroke,.5,{Transparency=1})
 
 task.wait(.1)
-tw(line1,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
-tw(line2,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
-tw(titleHolder,.4,{Size=UDim2.fromOffset(400,46)})
+tw2(line1,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
+tw2(line2,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
+tw2(titleHolder,.4,{Size=UDim2.fromOffset(400,46)})
 
 local sizeTween=TS:Create(title,TweenInfo.new(.5,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{TextSize=26})
 sizeTween:Play()
-tw(title,.5,{TextTransparency=0})
-tw(titleStroke,.5,{Transparency=.2})
-tw(titleGlow,.3,{Transparency=.4})
+tw2(title,.5,{TextTransparency=0})
+tw2(titleStroke,.5,{Transparency=.2})
+tw2(titleGlow,.3,{Transparency=.4})
 task.wait(.2)
-tw(titleGlow,.5,{Transparency=1})
+tw2(titleGlow,.5,{Transparency=1})
 
 task.wait(.2)
-tw(sub,.5,{TextTransparency=0})
+tw2(sub,.5,{TextTransparency=0})
 
 task.wait(2.4)
 
 spinning=false
-tw(blur,.5,{Size=0})
-tw(bg,.5,{BackgroundTransparency=1})
-tw(taiji,.45,{Size=UDim2.fromOffset(0,0)})
-tw(ring1,.45,{Size=UDim2.fromOffset(0,0)})
-tw(ring2,.45,{Size=UDim2.fromOffset(0,0)})
-tw(title,.35,{TextTransparency=1})
-tw(titleStroke,.35,{Transparency=1})
-tw(sub,.35,{TextTransparency=1})
-tw(line1,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
-tw(line2,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
+tw2(blur,.5,{Size=0})
+tw2(bg,.5,{BackgroundTransparency=1})
+tw2(taiji,.45,{Size=UDim2.fromOffset(0,0)})
+tw2(ring1,.45,{Size=UDim2.fromOffset(0,0)})
+tw2(ring2,.45,{Size=UDim2.fromOffset(0,0)})
+tw2(title,.35,{TextTransparency=1})
+tw2(titleStroke,.35,{Transparency=1})
+tw2(sub,.35,{TextTransparency=1})
+tw2(line1,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
+tw2(line2,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
 
 task.wait(.6)
 blur:Destroy()
