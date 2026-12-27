@@ -26,7 +26,7 @@ Settings.LevelSpoof=false
 Settings.LevelValue=999
 Settings.WinStreakSpoof=false
 Settings.WinStreakValue=999
-Settings.Intro=false
+Settings.Intro=true
 local spoofOrig={}
 local function keep(obj,prop,val,isAttr)
 local key=(isAttr and"@"or"")..prop
@@ -367,6 +367,7 @@ table.insert(refs,upd)
 end
 local hasFS=type(writefile)=="function"and type(readfile)=="function"and type(isfile)=="function"
 local allRefreshers={}
+if hasFS then pcall(function()if isfile("MyMod_Intro.txt")then Settings.Intro=readfile("MyMod_Intro.txt")~="0" end end)end
 local repeatOn=false
 local ready=false
 local savedState=nil
@@ -399,7 +400,7 @@ end
 local function applySnapshot(d)
 if type(d)~="table"then return end
 for k,v in pairs(d)do
-if k:sub(1,1)~="_"and k~="DeviceType"then
+if k:sub(1,1)~="_"and k~="DeviceType"and k~="Intro"then
 if v=="inf"and(k=="LevelValue"or k=="WinStreakValue")then v=math.huge end
 Settings[k]=v
 end
@@ -451,7 +452,7 @@ if not v then saveNow()end
 repeatOn=v
 if saveNow()then ts(v and"已儲存當前設置(自動)"or"已停止自動儲存")else ts("儲存失敗")end
 end,allRefreshers)
-checkRow(p,"開場動畫",L,function()return Settings.Intro==true end,function(v)Settings.Intro=v end,allRefreshers)
+checkRow(p,"開場動畫",L,function()return Settings.Intro==true end,function(v)Settings.Intro=v if hasFS then pcall(writefile,"MyMod_Intro.txt",v and"1"or"0")end end,allRefreshers)
 makeButton(p,"重置設置",L,function()
 for k in pairs(Settings) do Settings[k]=nil end
 Settings.NameSpoof=false
@@ -461,7 +462,8 @@ Settings.LevelSpoof=false
 Settings.LevelValue=999
 Settings.WinStreakSpoof=false
 Settings.WinStreakValue=999
-Settings.Intro=false
+Settings.Intro=true
+if hasFS then pcall(function()if isfile("MyMod_Intro.txt")then delfile("MyMod_Intro.txt")end end)end
 if getgenv().__danceReset then pcall(getgenv().__danceReset) end
 if getgenv().__soundReset then pcall(getgenv().__soundReset) end
 if getgenv().__bulletReset then pcall(getgenv().__bulletReset) end
@@ -2515,11 +2517,11 @@ end
 task.spawn(function()
 task.wait(0.5)
 if not g.Parent then return end
+if Settings.Intro then pcall(playIntro)end
 if repeatOn and savedState then
 local ok,err=pcall(applySnapshot,savedState)
 if ok then ts("已恢復上次設置")else warn("[陰陽] 讀檔失敗: "..tostring(err))end
 task.spawn(reapplyAfterLoad)
-if Settings.Intro then pcall(playIntro)end
 end
 ready=true
 while g.Parent do
