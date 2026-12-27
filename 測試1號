@@ -216,6 +216,21 @@ tl.Visible=true
 task.delay(1.6,function()if c==tid then tl.Visible=false end end)
 end
 local function newLayout()local c=0 return function()c+=1 return c end end
+local function switch(row)
+local box=u("TextButton",{Size=UDim2.fromOffset(32,18),Position=UDim2.new(1,-35,.5,-9),BackgroundColor3=ELc,Text="",AutoButtonColor=false,BorderSizePixel=0},row)
+rc(box,9)
+local edge=st(box,GR,1,.4)
+local knob=u("Frame",{Size=UDim2.fromOffset(14,14),Position=UDim2.fromOffset(2,2),BackgroundColor3=GR,BorderSizePixel=0},box)
+rc(knob,7)
+return box,function(on)
+edge.Color=on and W or GR
+tw(box,.15,{BackgroundColor3=on and W or ELc})
+tw(knob,.15,{Position=UDim2.fromOffset(on and 16 or 2,2),BackgroundColor3=on and BK or GR})
+end
+end
+local function skin(b)
+rc(b,8)grad(b,W,Color3.fromRGB(210,210,210),90)st(b,GR,1,.6)
+end
 local function makeButton(parent,text,L,cb)
 local b=bt(text,ELc,UDim2.new(1,-6,0,24),nil,parent,cb)
 b.TextSize=11
@@ -229,16 +244,14 @@ local function makeInput(parent,text,L)
 local f=u("Frame",{Size=UDim2.new(1,-6,0,24),BackgroundTransparency=1,LayoutOrder=L()},parent)
 u("TextLabel",{Size=UDim2.new(.35,0,1,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},f)
 local box=u("TextBox",{Size=UDim2.new(.65,0,1,0),Position=UDim2.fromScale(.35,0),BackgroundColor3=ELc,TextColor3=W,Text="",TextSize=11,Font=Enum.Font.Gotham,BorderSizePixel=0,ClearTextOnFocus=false},f)
-rc(box,6)
+rc(box,8)st(box,GR,1,.6)
 return box
 end
 local function checkRow(parent,text,L,get,set,refs)
 local f=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},parent)
-local box=u("TextButton",{Size=UDim2.fromOffset(16,16),Position=UDim2.new(0,3,.5,-8),Text="",TextColor3=BK,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},f)
-rc(box,4)
-st(box,GR,1,.5)
-u("TextLabel",{Size=UDim2.new(1,-26,1,0),Position=UDim2.fromOffset(24,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},f)
-local function upd()box.BackgroundColor3=get()and W or ELc box.Text=get()and"✓"or""end
+local box,paint=switch(f)
+u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},f)
+local function upd()paint(get() and true or false)end
 upd()
 table.insert(refs,upd)
 box.Activated:Connect(function()set(not get())upd()end)
@@ -247,15 +260,20 @@ local function slider(parent,text,L,range,step,get,set,refs)
 local f=u("Frame",{Size=UDim2.new(1,-6,0,32),BackgroundTransparency=1,LayoutOrder=L()},parent)
 u("TextLabel",{Size=UDim2.new(1,-54,0,14),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},f)
 local vb=u("TextBox",{Size=UDim2.fromOffset(50,14),Position=UDim2.new(1,-50,0,0),BackgroundColor3=ELc,TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,BorderSizePixel=0,ClearTextOnFocus=true},f)
-rc(vb,4)
-local tr=u("TextButton",{Size=UDim2.new(1,0,0,12),Position=UDim2.fromOffset(0,18),BackgroundColor3=ELc,Text="",AutoButtonColor=false,BorderSizePixel=0},f)
-rc(tr,6)
-local fill=u("Frame",{Size=UDim2.new(),BackgroundColor3=W,BorderSizePixel=0},tr)
-rc(fill,6)
+rc(vb,8)st(vb,GR,1,.6)
+local tr=u("TextButton",{Size=UDim2.new(1,-14,0,16),Position=UDim2.fromOffset(7,16),BackgroundTransparency=1,Text="",AutoButtonColor=false,BorderSizePixel=0},f)
+local bar=u("Frame",{Size=UDim2.new(1,0,0,6),Position=UDim2.new(0,0,.5,-3),BackgroundColor3=ELc,BorderSizePixel=0},tr)
+rc(bar,3)st(bar,GR,1,.6)
+local fill=u("Frame",{Size=UDim2.new(),BackgroundColor3=W,BorderSizePixel=0},bar)
+rc(fill,3)
+local thumb=u("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(14,14),Position=UDim2.fromScale(0,.5),BackgroundColor3=W,BorderSizePixel=0},bar)
+rc(thumb,7)st(thumb,BK,2,0)
 local function upd()
 local mn,mx=range()
 local v=get()
-fill.Size=UDim2.new(math.clamp((v-mn)/math.max(mx-mn,.001),0,1),0,1,0)
+local r=math.clamp((v-mn)/math.max(mx-mn,.001),0,1)
+fill.Size=UDim2.new(r,0,1,0)
+thumb.Position=UDim2.fromScale(r,.5)
 vb.Text=tostring(math.floor(v*100+.5)/100)
 end
 local function apply(v)
@@ -452,7 +470,7 @@ do
 local p=pgs[1]
 local L=newLayout()
 local bx=u("TextBox",{Size=UDim2.new(1,-6,0,26),BackgroundColor3=ELc,TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,ClearTextOnFocus=false,Text="",Visible=false,LayoutOrder=999},p)
-rc(bx,7)
+rc(bx,8)st(bx,GR,1,.6)
 label(p,"製作者",L)
 local pic=u("ImageLabel",{Size=UDim2.fromOffset(82,82),BackgroundColor3=ELc,Image="rbxassetid://89162075826648",ScaleType=Enum.ScaleType.Fit,LayoutOrder=L()},p)
 rc(pic,12)
@@ -623,11 +641,9 @@ local refs={}
 local function refreshAll()for _,f in ipairs(refs)do pcall(f)end end
 local function sndToggle(text,key)
 local row=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
-local box=u("TextButton",{Size=UDim2.fromOffset(16,16),Position=UDim2.new(0,3,.5,-8),Text="",TextColor3=BK,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},row)
-rc(box,4)
-st(box,GR,1,.5)
-u("TextLabel",{Size=UDim2.new(1,-26,1,0),Position=UDim2.fromOffset(24,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
-local function upd()box.BackgroundColor3=Snd[key]and W or ELc box.Text=Snd[key]and"✓"or""end
+local box,paint=switch(row)
+u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},row)
+local function upd()paint(Snd[key] and true or false)end
 upd()
 table.insert(refs,upd)
 box.Activated:Connect(function()
@@ -687,7 +703,7 @@ n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf
 for i,name in ipairs(list)do
 local row=u("Frame",{Size=UDim2.new(1,-8,0,22),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
 local sel=u("TextButton",{Size=UDim2.new(1,-24,1,0),BackgroundColor3=(Snd[key]==name)and W or ELc,Text=name,TextColor3=(Snd[key]==name)and BK or W,TextSize=11,Font=Enum.Font.Gotham,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(sel,4)
+skin(sel)
 sel.MouseButton1Click:Connect(function()
 Snd[key]=name
 syncToFeature(key)
@@ -695,7 +711,7 @@ btn.Text=text.."："..tostring(Snd[key])
 lf:Destroy()
 end)
 local del=u("TextButton",{Size=UDim2.fromOffset(20,20),Position=UDim2.new(1,-22,.5,-10),BackgroundColor3=ELc,Text="×",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(del,4)
+skin(del)
 del.MouseButton1Click:Connect(function()
 HiddenSounds[name]=true
 if Snd.SelectedHitSound==name then Snd.SelectedHitSound="锈病爆头"end
@@ -980,15 +996,15 @@ n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf
 for i,d in ipairs(dances)do
 local row=u("Frame",{Size=UDim2.new(1,-8,0,24),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
 local b=u("TextButton",{Size=UDim2.new(1,-26,1,0),BackgroundColor3=i==Dance.selected and W or ELc,Text=d.name,TextColor3=i==Dance.selected and BK or W,TextSize=11,Font=Enum.Font.Gotham,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(b,4)
+skin(b)
 b.MouseButton1Click:Connect(function()
 Dance.selected=i
 refreshSel()
 lf:Destroy()
 if Dance.playing then startOnChar()end
 end)
-local del=u("TextButton",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(1,-24,.5,-11),BackgroundColor3=Color3.fromRGB(80,30,30),TextColor3=W,Font=Enum.Font.GothamBold,TextSize=12,Text="×",AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(del,4)
+local del=u("TextButton",{Size=UDim2.fromOffset(22,22),Position=UDim2.new(1,-24,.5,-11),BackgroundColor3=ELc,TextColor3=W,Font=Enum.Font.GothamBold,TextSize=12,Text="×",AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
+skin(del)
 del.MouseButton1Click:Connect(function()
 if Dance.playing and Dance.selected==i then stop()end
 table.remove(dances,i)
@@ -1406,7 +1422,7 @@ n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf
 for i,name in ipairs(STYLES)do
 local row=u("Frame",{Size=UDim2.new(1,-8,0,22),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
 local sel=u("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundColor3=(T.style==name[1])and W or ELc,Text=name[2],TextColor3=(T.style==name[1])and BK or W,TextSize=11,Font=Enum.Font.Gotham,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(sel,4)
+skin(sel)
 sel.MouseButton1Click:Connect(function()
 T.style=name[1]
 styleBtn.Text="樣式："..styleName()
@@ -1978,8 +1994,8 @@ return r
 end
 local function makeMiniToggle(parent,text,key)
 local b=u("TextButton",{Size=UDim2.fromOffset(46,21),BackgroundColor3=ELc,Text=text,TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},parent)
-rc(b,4)
-local stt=st(b,GR,1,.5)
+rc(b,8)grad(b,W,Color3.fromRGB(210,210,210),90)rp(b)
+local stt=st(b,GR,1,.6)
 local function upd()
 b.BackgroundColor3=S[key]and W or ELc
 b.TextColor3=S[key]and BK or W
@@ -2017,7 +2033,7 @@ n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf
 for i,name in ipairs(PresetStore.order)do
 local row=u("Frame",{Size=UDim2.new(1,-8,0,22),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
 local sel=u("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundColor3=(name==currentPresetName)and W or ELc,Text=name,TextColor3=(name==currentPresetName)and BK or W,TextSize=11,Font=Enum.Font.Gotham,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(sel,4)
+skin(sel)
 sel.MouseButton1Click:Connect(function()
 currentPresetName=name
 applyStateToS(PresetStore.list[name])
@@ -2186,8 +2202,7 @@ for idx,comp in ipairs(S.extraComponents)do
 local hdr=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
 n("TextLabel",{Size=UDim2.new(1,-26,1,0),BackgroundTransparency=1,Text="部件 "..idx.."："..tostring(comp.kind),TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,TextXAlignment=Enum.TextXAlignment.Left},hdr)
 local delBtn=u("TextButton",{Size=UDim2.fromOffset(22,18),Position=UDim2.new(1,-24,.5,-9),BackgroundColor3=ELc,Text="X",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},hdr)
-rc(delBtn,4)
-st(delBtn,GR,1,.5)
+skin(delBtn)
 delBtn.Activated:Connect(function()
 table.remove(S.extraComponents,idx)
 rebuildExtraUI()
@@ -2218,7 +2233,7 @@ n("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},lf
 for i,kd in ipairs(kinds)do
 local row=u("Frame",{Size=UDim2.new(1,-8,0,26),BackgroundTransparency=1,LayoutOrder=i,ZIndex=POPZ+1},lf)
 local b=u("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundColor3=ELc,Text=kd[2],TextColor3=W,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0,ZIndex=POPZ+2},row)
-rc(b,4)
+skin(b)
 b.MouseButton1Click:Connect(function()
 local comp={kind=kd[1],size=30,thick=2,gap=6,rot=0,color=W}
 if kd[1]=="dot"then comp.size=8 end
