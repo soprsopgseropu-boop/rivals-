@@ -1063,6 +1063,7 @@ thickness=0.12,
 colorA=Color3.fromRGB(56,189,248),
 colorB=Color3.fromRGB(232,121,249),
 colorRatio=50,
+rainbow=false,
 lastAmmo=nil,
 lastItem=nil,
 fx=nil,
@@ -1092,6 +1093,7 @@ local h2,s2,v2=b:ToHSV()
 return Color3.fromHSV(lerpHue(h1,h2,t),s1+(s2-s1)*t,v1+(v2-v1)*t)
 end
 local function mixColor(t)
+if T.rainbow then return Color3.fromHSV((t+tick()*0.35)%1,.85,1) end
 t=math.clamp(t,0,1)
 local r=math.clamp(T.colorRatio/100,0.01,0.99)
 local k
@@ -1235,7 +1237,7 @@ local start=tick()
 task.spawn(function()
 while folder.Parent do
 local elapsed=tick()-start
-local headT=math.clamp(elapsed/flightTime,0,1)
+local headT=elapsed/flightTime
 local tailT=math.clamp(headT-tailLen,0,1)
 for _,sp in ipairs(segParts)do
 local p=sp.part
@@ -1415,6 +1417,7 @@ end)
 table.insert(refs,function()styleBtn.Text="樣式："..styleName()end)
 colorRow(page,"起始顏色",L,function()return T.colorA end,function(c)T.colorA=c end,refs)
 colorRow(page,"結束顏色",L,function()return T.colorB end,function(c)T.colorB=c end,refs)
+checkRow(page,"彈道彩虹",L,function()return T.rainbow end,function(v)T.rainbow=v end,refs)
 slider(page,"顏色比例 %",L,function()return 0,100 end,1,function()return T.colorRatio end,function(v)T.colorRatio=v end,refs)
 slider(page,"線粗細",L,function()return 0.04,0.6 end,0.02,function()return T.thickness end,function(v)T.thickness=v end,refs)
 slider(page,"透明度 %",L,function()return 5,100 end,5,function()return T.opacity end,function(v)T.opacity=v end,refs)
@@ -1436,6 +1439,7 @@ thickness=T.thickness,
 colorA=serColor(T.colorA),
 colorB=serColor(T.colorB),
 colorRatio=T.colorRatio,
+rainbow=T.rainbow,
 }
 end
 getgenv().__bulletApply=function(st)
@@ -1448,6 +1452,7 @@ if type(st.thickness)=="number"then T.thickness=st.thickness end
 if type(st.colorA)=="table"then T.colorA=deserColor(st.colorA)end
 if type(st.colorB)=="table"then T.colorB=deserColor(st.colorB)end
 if type(st.colorRatio)=="number"then T.colorRatio=st.colorRatio end
+if type(st.rainbow)=="boolean"then T.rainbow=st.rainbow end
 for _,fn in ipairs(refs)do pcall(fn)end
 end
 getgenv().__bulletReset=function()
@@ -1459,6 +1464,7 @@ T.thickness=0.12
 T.colorA=Color3.fromRGB(56,189,248)
 T.colorB=Color3.fromRGB(232,121,249)
 T.colorRatio=50
+T.rainbow=false
 for _,fn in ipairs(refs)do pcall(fn)end
 end
 getgenv().BulletTrailStart=function()
@@ -1987,7 +1993,18 @@ upd()
 syncCurrentPreset()
 end)
 end
+local crossNameBox=makeInput(page,"樣式名稱",L)
 local presetSelectBtn
+local createBtn=crossBtn("創建樣式",function()
+local nm=crossNameBox.Text:gsub("^%s+",""):gsub("%s+$","")
+if nm==""then ts("請輸入樣式名稱")return end
+if not PresetStore.list[nm]then table.insert(PresetStore.order,nm)end
+PresetStore.list[nm]=deserializeState(serializeState(S))
+currentPresetName=nm
+presetSelectBtn.Text="選擇："..currentPresetName
+crossNameBox.Text=""
+savePresetFile()
+end)
 presetSelectBtn=crossBtn("選擇："..currentPresetName,function()
 if g:FindFirstChild("CrossPresetList")then g.CrossPresetList:Destroy()return end
 local pos=presetSelectBtn.AbsolutePosition
@@ -2011,27 +2028,6 @@ end)
 end
 end)
 table.insert(refs,function()presetSelectBtn.Text="選擇："..currentPresetName end)
-crossBtn("創建樣式",function()
-if g:FindFirstChild("CrossCreateDialog")then g.CrossCreateDialog:Destroy()return end
-local dlg=u("Frame",{Name="CrossCreateDialog",AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(180,100),Position=UDim2.fromScale(.5,.5),BackgroundColor3=BG,BorderSizePixel=0,ZIndex=POPZ},g)
-rc(dlg,10)
-st(dlg,W,1.5,0)
-u("TextLabel",{Size=UDim2.new(1,0,0,16),Position=UDim2.fromOffset(0,4),BackgroundTransparency=1,Text="創建樣式",TextColor3=W,TextSize=12,Font=Enum.Font.GothamBold},dlg)
-local inp=u("TextBox",{Size=UDim2.new(1,-20,0,22),Position=UDim2.fromOffset(10,24),BackgroundColor3=ELc,TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,ClearTextOnFocus=false,BorderSizePixel=0,Text=""},dlg)
-rc(inp,4)
-bt("確",W,UDim2.fromOffset(76,24),UDim2.fromOffset(10,54),dlg,function()
-local nm=inp.Text:gsub("^%s+",""):gsub("%s+$","")
-if nm==""then dlg:Destroy()return end
-if not PresetStore.list[nm]then table.insert(PresetStore.order,nm)end
-PresetStore.list[nm]=deserializeState(serializeState(S))
-currentPresetName=nm
-presetSelectBtn.Text="選擇："..currentPresetName
-savePresetFile()
-dlg:Destroy()
-end)
-bt("取",ELc,UDim2.fromOffset(76,24),UDim2.fromOffset(94,54),dlg,function()dlg:Destroy()end)
-inp:CaptureFocus()
-end)
 crossBtn("刪除樣式",function()
 if PresetStore.list[currentPresetName]and #PresetStore.order>0 then
 PresetStore.list[currentPresetName]=nil
@@ -2050,10 +2046,9 @@ presetSelectBtn.Text="選擇："..currentPresetName
 savePresetFile()
 end
 end)
-local liveMonitorBtn=crossBtn("實時變更："..(liveAutoApply and"開"or"關"),function()
-liveAutoApply=not liveAutoApply
-liveMonitorBtn.Text="實時變更："..(liveAutoApply and"開"or"關")
-end)
+checkRow(page,"實時變更",L,function()return liveAutoApply end,function(v)
+liveAutoApply=v
+end,refs)
 local minBox=makeInput(page,"下限",L)
 local maxBox=makeInput(page,"上限",L)
 minBox.Text=tostring(LIMITS.min)
@@ -2275,7 +2270,6 @@ LIMITS.max=100
 for _,fn in ipairs(refs)do pcall(fn)end
 rebuildExtraUI()
 end
-local rainbowT=0
 local renderConn
 renderConn=RunService.RenderStepped:Connect(function(dt)
 local t=tick()*.35
@@ -2299,7 +2293,6 @@ table.insert(PresetStore.order,"預設")
 end
 loadPresetFile()
 presetSelectBtn.Text="選擇："..currentPresetName
-liveMonitorBtn.Text="實時變更："..(liveAutoApply and"開"or"關")
 updateCrosshair(0)
 table.insert(onClose,function()
 S.enabled=false
