@@ -799,6 +799,7 @@ if getgenv().__crossSer then d._cross=getgenv().__crossSer() end
 if getgenv().__combatSer then d._combat=getgenv().__combatSer() end
 if getgenv().__skinSer then d._skin=getgenv().__skinSer() end
 if getgenv().__espSer then d._esp=getgenv().__espSer() end
+if getgenv().__deviceSer then d._device=getgenv().__deviceSer() end
 d._lock=lk
 d._ui={x=ob.Position.X.Offset,y=ob.Position.Y.Offset,w=menuSize.X.Offset,h=menuSize.Y.Offset}
 return d
@@ -835,6 +836,7 @@ if d._cross and getgenv().__crossApply then pcall(getgenv().__crossApply,d._cros
 if d._combat and getgenv().__combatApply then pcall(getgenv().__combatApply,d._combat) end
 if d._skin and getgenv().__skinApply then pcall(getgenv().__skinApply,d._skin) end
 if d._esp and getgenv().__espApply then pcall(getgenv().__espApply,d._esp) end
+if d._device and getgenv().__deviceApply then pcall(getgenv().__deviceApply,d._device) end
 if type(d._lock)=="boolean"then lk=d._lock lkBtn.Text=lk and"🔒"or"🔓"end
 local q=d._ui
 if type(q)=="table"and type(q.x)=="number"then
@@ -895,6 +897,7 @@ if getgenv().__crossReset then pcall(getgenv().__crossReset) end
 if getgenv().__combatReset then pcall(getgenv().__combatReset) end
 if getgenv().__skinReset then pcall(getgenv().__skinReset) end
 if getgenv().__espReset then pcall(getgenv().__espReset) end
+if getgenv().__deviceReset then pcall(getgenv().__deviceReset) end
 savedState=nil
 repeatOn=false
 lastJson=""
@@ -1033,6 +1036,20 @@ Settings.WinStreakValue=spoofNum(winValBox.Text,Settings.WinStreakValue)
 winValBox.Text=fmtNum(Settings.WinStreakValue)
 end)
 table.insert(allRefreshers,function()winValBox.Text=fmtNum(Settings.WinStreakValue) end)
+getgenv().__deviceSer=function()
+return{device=currentDevice}
+end
+getgenv().__deviceApply=function(st)
+if type(st)~="table"then return end
+if type(st.device)=="string"then
+currentDevice=st.device
+refreshDev()
+end
+end
+getgenv().__deviceReset=function()
+currentDevice=detectDevice()
+refreshDev()
+end
 table.insert(allRefreshers,function()for _,f in ipairs(refs)do f()end end)
 end
 local function buildSound(page)
@@ -1543,6 +1560,8 @@ SlideBoostSpeed=100,
 Fly=false,
 FlySpeed=70,
 Noclip=false,
+FlyBar=false,
+FlyBarSize="mid",
 }
 local Move={
 alive=true,
@@ -1879,32 +1898,84 @@ if Move.alive and MoveSettings.Fly then startFly()end
 end
 Noclip.orig={}
 end)
-local L=newLayout()
-local refs={}
-local flyBarW=236
-local flyBarH=40
-local flyUpd=nil
-local function toggleFly()
-MoveSettings.Fly=not MoveSettings.Fly
-if MoveSettings.Fly then
-startFly()
-if not Fly.bar then
-local bar=u("Frame",{Size=UDim2.fromOffset(flyBarW,flyBarH),Position=UDim2.new(0,10,0,10),BackgroundColor3=Color3.fromRGB(24,24,30),ZIndex=POPZ},g)
+local FLYBAR_SIZES={
+tiny={w=140,h=26,btnh=18,btntxt=8,speedw=44,arroww=26,txtw=52},
+small={w=180,h=32,btnh=24,btntxt=10,speedw=54,arroww=32,txtw=64},
+mid={w=236,h=40,btnh=32,btntxt=14,speedw=64,arroww=40,txtw=70},
+large={w=320,h=50,btnh=40,btntxt=16,speedw=84,arroww=54,txtw=94},
+}
+local FLYBAR_ORDER={"tiny","small","mid","large"}
+local FLYBAR_LABELS={tiny="極小",small="小",mid="中",large="大"}
+local flyBarDims={
+w=236,h=40,btnh=32,btntxt=14,speedw=64,arroww=40,txtw=70,
+}
+local flyBarUpd=nil
+local flyBarOnBtn=nil
+local flyBarSpeedBox=nil
+local flyBarUpBtn=nil
+local flyBarDownBtn=nil
+local function applyFlyBarSize()
+local d=FLYBAR_SIZES[MoveSettings.FlyBarSize]or FLYBAR_SIZES.mid
+flyBarDims.w=d.w
+flyBarDims.h=d.h
+flyBarDims.btnh=d.btnh
+flyBarDims.btntxt=d.btntxt
+flyBarDims.speedw=d.speedw
+flyBarDims.arroww=d.arroww
+flyBarDims.txtw=d.txtw
+if Fly.bar and Fly.bar.Parent then
+Fly.bar.Size=UDim2.fromOffset(d.w,d.h)
+if flyBarOnBtn then
+flyBarOnBtn.Size=UDim2.fromOffset(d.txtw,d.btnh)
+flyBarOnBtn.TextSize=d.btntxt
+end
+if flyBarSpeedBox then
+flyBarSpeedBox.Size=UDim2.fromOffset(d.speedw,d.btnh)
+flyBarSpeedBox.TextSize=d.btntxt
+end
+if flyBarUpBtn then
+flyBarUpBtn.Size=UDim2.fromOffset(d.arroww,d.btnh)
+flyBarUpBtn.TextSize=d.btntxt
+end
+if flyBarDownBtn then
+flyBarDownBtn.Size=UDim2.fromOffset(d.arroww,d.btnh)
+flyBarDownBtn.TextSize=d.btntxt
+end
+end
+end
+local function destroyFlyBar()
+if Fly.bar then
+Fly.bar:Destroy()
+Fly.bar=nil
+end
+Fly.onBtn=nil
+Fly.speedBox=nil
+Fly.upBtn=nil
+Fly.downBtn=nil
+flyBarOnBtn=nil
+flyBarSpeedBox=nil
+flyBarUpBtn=nil
+flyBarDownBtn=nil
+end
+local function createFlyBar()
+if Fly.bar and Fly.bar.Parent then return end
+local d=flyBarDims
+local bar=u("Frame",{Size=UDim2.fromOffset(d.w,d.h),Position=UDim2.new(0,10,0,10),BackgroundColor3=Color3.fromRGB(24,24,30),ZIndex=POPZ},g)
 rc(bar,10)
 n("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,4),VerticalAlignment=Enum.VerticalAlignment.Center},bar)
 n("UIPadding",{PaddingLeft=UDim.new(0,4)},bar)
-local function mkb(cls,t,w)
-local b=u(cls,{Size=UDim2.fromOffset(w,32),Text=t,TextSize=14,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(60,60,72),Font=Enum.Font.GothamBold,ZIndex=POPZ+1},bar)
+local function mkb(cls,t,w,h,ts)
+local b=u(cls,{Size=UDim2.fromOffset(w,h),Text=t,TextSize=ts,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(60,60,72),Font=Enum.Font.GothamBold,ZIndex=POPZ+1},bar)
 rc(b,8)
 return b
 end
-local onBtn=mkb("TextButton","飛行",70)
-local speedBox=mkb("TextBox",tostring(MoveSettings.FlySpeed),64)
+local onBtn=mkb("TextButton","飛行",d.txtw,d.btnh,d.btntxt)
+local speedBox=mkb("TextBox",tostring(MoveSettings.FlySpeed),d.speedw,d.btnh,d.btntxt)
 speedBox.ClearTextOnFocus=false
 speedBox.PlaceholderText="速度"
 speedBox.BackgroundColor3=Color3.fromRGB(40,40,50)
-local upBtn=mkb("TextButton","↑",40)
-local dnBtn=mkb("TextButton","↓",40)
+local upBtn=mkb("TextButton","↑",d.arroww,d.btnh,d.btntxt)
+local dnBtn=mkb("TextButton","↓",d.arroww,d.btnh,d.btntxt)
 speedBox.FocusLost:Connect(function()
 local n=tonumber(speedBox.Text)
 if n then MoveSettings.FlySpeed=math.clamp(n,1,1000)end
@@ -1935,14 +2006,27 @@ MoveSettings.Fly=true
 startFly()
 end
 onBtn.BackgroundColor3=MoveSettings.Fly and Color3.fromRGB(50,160,90)or Color3.fromRGB(60,60,72)
-if flyUpd then flyUpd()end
+if flyBarUpd then flyBarUpd()end
 end)
+onBtn.BackgroundColor3=MoveSettings.Fly and Color3.fromRGB(50,160,90)or Color3.fromRGB(60,60,72)
 Fly.bar=bar
 Fly.onBtn=onBtn
 Fly.speedBox=speedBox
 Fly.upBtn=upBtn
 Fly.downBtn=dnBtn
+flyBarOnBtn=onBtn
+flyBarSpeedBox=speedBox
+flyBarUpBtn=upBtn
+flyBarDownBtn=dnBtn
+applyFlyBarSize()
 end
+local L=newLayout()
+local refs={}
+local flyUpd=nil
+local function toggleFly()
+MoveSettings.Fly=not MoveSettings.Fly
+if MoveSettings.Fly then
+startFly()
 else
 stopFly()
 end
@@ -1952,36 +2036,12 @@ end
 if flyUpd then flyUpd()end
 end
 checkRow(page,"無限跳躍",L,function()return MoveSettings.InfiniteJump end,function(v)MoveSettings.InfiniteJump=v end,refs)
-local speedValBox=makeInput(page,"速度",L)
-speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)
-speedValBox.FocusLost:Connect(function()
-local n=tonumber(speedValBox.Text)
-if n then
-setWalkSpeedValue(n)
-speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)
-else
-speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)
-end
-end)
-table.insert(refs,function()speedValBox.Text=tostring(MoveSettings.WalkSpeedValue)end)
 slider(page,"速度搖桿",L,function()return 16,500 end,1,function()return MoveSettings.WalkSpeedValue end,function(v)
 setWalkSpeedValue(v)
 end,refs)
 checkRow(page,"速度開關",L,function()return MoveSettings.WalkSpeedEnabled end,function(v)
 if v then startWalkSpeed()else stopWalkSpeed()end
 end,refs)
-local slideValBox=makeInput(page,"滑鏟",L)
-slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
-slideValBox.FocusLost:Connect(function()
-local n=tonumber(slideValBox.Text)
-if n then
-MoveSettings.SlideBoostSpeed=math.clamp(math.floor(n),10,2000)
-slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
-else
-slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)
-end
-end)
-table.insert(refs,function()slideValBox.Text=tostring(MoveSettings.SlideBoostSpeed)end)
 slider(page,"滑鏟速度搖桿",L,function()return 10,2000 end,1,function()return MoveSettings.SlideBoostSpeed end,function(v)
 MoveSettings.SlideBoostSpeed=math.clamp(math.floor(v),10,2000)
 end,refs)
@@ -1996,39 +2056,47 @@ flyBox.Activated:Connect(function()
 toggleFly()
 flyUpd()
 end)
+checkRow(page,"飛行條",L,function()return MoveSettings.FlyBar end,function(v)
+MoveSettings.FlyBar=v
+if v then
+createFlyBar()
+else
+destroyFlyBar()
+end
+end,refs)
+local fbBar=u("ScrollingFrame",{Size=UDim2.new(1,-6,0,26),BackgroundColor3=ELc,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=W,ScrollBarImageTransparency=.5,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,LayoutOrder=L()},page)
+rc(fbBar,8)st(fbBar,GR,1,.6)
+n("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder,VerticalAlignment=Enum.VerticalAlignment.Center},fbBar)
+n("UIPadding",{PaddingLeft=UDim.new(0,3),PaddingRight=UDim.new(0,3),PaddingTop=UDim.new(0,2),PaddingBottom=UDim.new(0,2)},fbBar)
+local fbBtns={}
+local function refreshFb()
+for _,d in ipairs(fbBtns)do
+local sel=MoveSettings.FlyBarSize==d.key
+d.btn.BackgroundColor3=sel and W or ELc
+d.btn.TextColor3=sel and BK or W
+end
+end
+for i,key in ipairs(FLYBAR_ORDER)do
+local b=bt(FLYBAR_LABELS[key],ELc,UDim2.fromOffset(56,22),nil,fbBar,function()
+MoveSettings.FlyBarSize=key
+applyFlyBarSize()
+refreshFb()
+end)
+b.TextSize=10
+b.LayoutOrder=i
+table.insert(fbBtns,{key=key,btn=b})
+end
+refreshFb()
 checkRow(page,"穿牆",L,function()return MoveSettings.Noclip end,function(v)
 MoveSettings.Noclip=v
 if v then startNoclip()else stopNoclip()end
 end,refs)
-local flyWBox=makeInput(page,"飛行條寬度",L)
-flyWBox.Text=tostring(flyBarW)
-flyWBox.FocusLost:Connect(function()
-local v=tonumber(flyWBox.Text)
-if v then
-flyBarW=math.clamp(math.floor(v),80,600)
-flyWBox.Text=tostring(flyBarW)
-if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH)end
-else
-flyWBox.Text=tostring(flyBarW)
-end
-end)
-local flyHBox=makeInput(page,"飛行條高度",L)
-flyHBox.Text=tostring(flyBarH)
-flyHBox.FocusLost:Connect(function()
-local v=tonumber(flyHBox.Text)
-if v then
-flyBarH=math.clamp(math.floor(v),24,300)
-flyHBox.Text=tostring(flyBarH)
-if Fly.bar then Fly.bar.Size=UDim2.fromOffset(flyBarW,flyBarH)end
-else
-flyHBox.Text=tostring(flyBarH)
-end
-end)
 table.insert(onClose,function()
 Move.alive=false
 MoveSettings.WalkSpeedEnabled=false
 MoveSettings.Fly=false
 MoveSettings.Noclip=false
+MoveSettings.FlyBar=false
 for _,c in ipairs(Move.conns)do
 pcall(function()c:Disconnect()end)
 end
@@ -2045,6 +2113,7 @@ Move.origNewIndex=nil
 pcall(stopWalkSpeed)
 pcall(stopFly)
 pcall(stopNoclip)
+pcall(destroyFlyBar)
 end)
 end
 local function buildCombat(page)
@@ -2068,8 +2137,8 @@ return true
 end
 local aimRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
 local aimBox,aimPaint=switch(aimRow)
-u("TextLabel",{Size=UDim2.new(1,-70,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="自瞄",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},aimRow)
-local bodyBtn=u("TextButton",{Size=UDim2.fromOffset(28,18),Position=UDim2.new(1,-30,.5,-9),BackgroundColor3=ELc,Text="頭",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},aimRow)
+u("TextLabel",{Size=UDim2.new(1,-74,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="自瞄",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},aimRow)
+local bodyBtn=u("TextButton",{Size=UDim2.fromOffset(28,18),Position=UDim2.new(1,-66,.5,-9),BackgroundColor3=ELc,Text="頭",TextColor3=W,TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false,BorderSizePixel=0},aimRow)
 rc(bodyBtn,5)
 st(bodyBtn,GR,1,.5)
 local function aimUpd()aimPaint(states.aim and true or false)end
@@ -2253,73 +2322,76 @@ end
 featureLoaded=true
 return true
 end
-local skinBtn=makeButton(page,"全皮膚：關",L,function()
-if not skinRunning then
+local skinRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
+local skinBox,skinPaint=switch(skinRow)
+u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="全皮膚",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},skinRow)
+local wepRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
+local wepBox,wepPaint=switch(wepRow)
+u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="全武器",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},wepRow)
+local lagRow=u("Frame",{Size=UDim2.new(1,-6,0,22),BackgroundTransparency=1,LayoutOrder=L()},page)
+local lagBox,lagPaint=switch(lagRow)
+u("TextLabel",{Size=UDim2.new(1,-44,1,0),Position=UDim2.fromOffset(4,0),BackgroundTransparency=1,Text="減卡頓",TextColor3=W,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},lagRow)
+local function skinRefresh()skinPaint(skinRunning and true or false)end
+local function wepRefresh()wepPaint(wepRunning and true or false)end
+local function lagRefresh()lagPaint(LagClear.active and true or false)end
+skinRefresh()
+wepRefresh()
+lagRefresh()
+table.insert(refs,skinRefresh)
+table.insert(refs,wepRefresh)
+table.insert(refs,lagRefresh)
+local function runSkin()
+if skinRunning then return end
 if not loadFeature()then return end
 if getgenv().FullSkinStart then
 pcall(getgenv().FullSkinStart)
 skinRunning=true
+end
+end
+local function runWep()
+if wepRunning then return end
+if not loadFeature()then return end
+if getgenv().FullWeaponStart then
+pcall(getgenv().FullWeaponStart)
+wepRunning=true
+end
+end
+skinBox.Activated:Connect(function()
+if not skinRunning then
+if wepRunning then
+runWep()
+runSkin()
 else
-warn("[SkinWep] FullSkinStart 不存在")
+runSkin()
 end
 else
 if getgenv().FullSkinStop then pcall(getgenv().FullSkinStop)end
 skinRunning=false
 end
+skinRefresh()
+wepRefresh()
 end)
-table.insert(refs,function()
-if skinRunning then
-skinBtn.Text="全皮膚：開"
-skinBtn.BackgroundColor3=W
-skinBtn.TextColor3=BK
-else
-skinBtn.Text="全皮膚：關"
-skinBtn.BackgroundColor3=ELc
-skinBtn.TextColor3=W
-end
-end)
-local wepBtn=makeButton(page,"全武器：關",L,function()
+wepBox.Activated:Connect(function()
 if not wepRunning then
-if not loadFeature()then return end
-if getgenv().FullWeaponStart then
-pcall(getgenv().FullWeaponStart)
-wepRunning=true
+if skinRunning then
+runWep()
 else
-warn("[SkinWep] FullWeaponStart 不存在")
+runWep()
 end
 else
 if getgenv().FullWeaponStop then pcall(getgenv().FullWeaponStop)end
 wepRunning=false
 end
+skinRefresh()
+wepRefresh()
 end)
-table.insert(refs,function()
-if wepRunning then
-wepBtn.Text="全武器：開"
-wepBtn.BackgroundColor3=W
-wepBtn.TextColor3=BK
-else
-wepBtn.Text="全武器：關"
-wepBtn.BackgroundColor3=ELc
-wepBtn.TextColor3=W
-end
-end)
-local lagBtn=makeButton(page,"減卡頓：關",L,function()
+lagBox.Activated:Connect(function()
 if LagClear.active then
 lagDisable()
 else
 lagEnable()
 end
-end)
-table.insert(refs,function()
-if LagClear.active then
-lagBtn.Text="減卡頓：開"
-lagBtn.BackgroundColor3=W
-lagBtn.TextColor3=BK
-else
-lagBtn.Text="減卡頓：關"
-lagBtn.BackgroundColor3=ELc
-lagBtn.TextColor3=W
-end
+lagRefresh()
 end)
 getgenv().__skinSer=function()
 return{
@@ -2328,6 +2400,23 @@ skin=skinRunning,wep=wepRunning,lag=LagClear.active,
 end
 getgenv().__skinApply=function(st)
 if type(st)~="table"then return end
+if type(st.skin)=="boolean"and type(st.wep)=="boolean"and st.skin and st.wep then
+if loadFeature()then
+if getgenv().FullWeaponStart then pcall(getgenv().FullWeaponStart)wepRunning=true end
+if getgenv().FullSkinStart then pcall(getgenv().FullSkinStart)skinRunning=true end
+end
+else
+if type(st.wep)=="boolean"then
+if st.wep and not wepRunning then
+if loadFeature()and getgenv().FullWeaponStart then
+pcall(getgenv().FullWeaponStart)
+wepRunning=true
+end
+elseif not st.wep and wepRunning then
+if getgenv().FullWeaponStop then pcall(getgenv().FullWeaponStop)end
+wepRunning=false
+end
+end
 if type(st.skin)=="boolean"then
 if st.skin and not skinRunning then
 if loadFeature()and getgenv().FullSkinStart then
@@ -2338,16 +2427,6 @@ elseif not st.skin and skinRunning then
 if getgenv().FullSkinStop then pcall(getgenv().FullSkinStop)end
 skinRunning=false
 end
-end
-if type(st.wep)=="boolean"then
-if st.wep and not wepRunning then
-if loadFeature()and getgenv().FullWeaponStart then
-pcall(getgenv().FullWeaponStart)
-wepRunning=true
-end
-elseif not st.wep and wepRunning then
-if getgenv().FullWeaponStop then pcall(getgenv().FullWeaponStop)end
-wepRunning=false
 end
 end
 if type(st.lag)=="boolean"then
