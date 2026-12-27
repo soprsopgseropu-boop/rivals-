@@ -26,6 +26,7 @@ Settings.LevelSpoof=false
 Settings.LevelValue=999
 Settings.WinStreakSpoof=false
 Settings.WinStreakValue=999
+Settings.Intro=false
 local spoofOrig={}
 local function keep(obj,prop,val,isAttr)
 local key=(isAttr and"@"or"")..prop
@@ -256,6 +257,10 @@ upd()
 table.insert(refs,upd)
 box.Activated:Connect(function()set(not get())upd()end)
 end
+local dragLock
+local function busy()
+return dragLock~=nil and dragLock.UserInputState~=Enum.UserInputState.End and dragLock.UserInputState~=Enum.UserInputState.Cancel
+end
 local function slider(parent,text,L,range,step,get,set,refs)
 local f=u("Frame",{Size=UDim2.new(1,-6,0,32),BackgroundTransparency=1,LayoutOrder=L()},parent)
 u("TextLabel",{Size=UDim2.new(1,-54,0,14),BackgroundTransparency=1,Text=text,TextColor3=W,TextSize=10,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left},f)
@@ -288,14 +293,15 @@ local num=tonumber((vb.Text:gsub("[^%-%d%.]","")))
 if num then apply(num)else upd()end
 end)
 tr.InputBegan:Connect(function(i)
-if not ip(i)then return end
+if not ip(i)or busy()then return end
+dragLock=i
 local function move(j)
 local mn,mx=range()
 apply(mn+(mx-mn)*math.clamp((j.Position.X-tr.AbsolutePosition.X)/math.max(tr.AbsoluteSize.X,1),0,1))
 end
 parent.ScrollingEnabled=false
 move(i)
-track(i,move,function()parent.ScrollingEnabled=true end)
+track(i,move,function()parent.ScrollingEnabled=true if dragLock==i then dragLock=nil end end)
 end)
 end
 local function openPicker(page,init,onPick)
@@ -329,7 +335,7 @@ end
 upd()
 local hit=u("TextButton",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text=""},area)
 hit.InputBegan:Connect(function(i)
-if not ip(i)then return end
+if not ip(i)or busy()then return end
 local function rel(j)return j.Position.X-area.AbsolutePosition.X-R,j.Position.Y-area.AbsolutePosition.Y-R end
 local x,y=rel(i)
 local onRing=math.sqrt(x*x+y*y)>=R-18
@@ -445,6 +451,7 @@ if not v then saveNow()end
 repeatOn=v
 if saveNow()then ts(v and"已儲存當前設置(自動)"or"已停止自動儲存")else ts("儲存失敗")end
 end,allRefreshers)
+checkRow(p,"開場動畫",L,function()return Settings.Intro==true end,function(v)Settings.Intro=v end,allRefreshers)
 makeButton(p,"重置設置",L,function()
 for k in pairs(Settings) do Settings[k]=nil end
 Settings.NameSpoof=false
@@ -454,6 +461,7 @@ Settings.LevelSpoof=false
 Settings.LevelValue=999
 Settings.WinStreakSpoof=false
 Settings.WinStreakValue=999
+Settings.Intro=false
 if getgenv().__danceReset then pcall(getgenv().__danceReset) end
 if getgenv().__soundReset then pcall(getgenv().__soundReset) end
 if getgenv().__bulletReset then pcall(getgenv().__bulletReset) end
@@ -489,7 +497,7 @@ local function dg(o)
 o.InputBegan:Connect(function(i)
 if not ip(i)then return end
 mv=false
-if lk or hid then return end
+if lk or hid or busy()then return end
 local s0,p=i.Position,ob.Position
 track(i,function(j)
 local d=j.Position-s0
@@ -2320,6 +2328,174 @@ for _,v in ipairs({{buildSpoof,7,"偽裝"},{buildSound,6,"音效"},{buildDance,8
 local ok,err=pcall(v[1],pgs[v[2]])
 if not ok then warn("[陰陽] "..v[3].."分頁建立失敗: "..tostring(err))end
 end
+local function playIntro()
+local CoreGui=game:GetService("CoreGui")
+local Players=game:GetService("Players")
+local TS=game:GetService("TweenService")
+local Lighting=game:GetService("Lighting")
+local lp=Players.LocalPlayer
+local PlayerGui=lp:WaitForChild("PlayerGui")
+local host=gethui and gethui()or CoreGui
+
+for _,p in ipairs({host,CoreGui,PlayerGui})do
+pcall(function()local o=p:FindFirstChild("陰陽開場動畫")if o then o:Destroy()end end)
+end
+
+local W,BK=Color3.new(1,1,1),Color3.new(0,0,0)
+local BG=Color3.fromRGB(5,5,5)
+local GR=Color3.fromRGB(160,160,160)
+
+local function n(c,p,r)local o=Instance.new(c)for k,v in pairs(p)do o[k]=v end o.Parent=r return o end
+local function rc(o,r)n("UICorner",{CornerRadius=UDim.new(0,r)},o)end
+
+local g=n("ScreenGui",{Name="陰陽開場動畫",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2147483647,ZIndexBehavior=Enum.ZIndexBehavior.Global})
+if not pcall(function()g.Parent=host end)then g.Parent=PlayerGui end
+
+local blur=Instance.new("BlurEffect")
+blur.Size=0
+blur.Parent=Lighting
+table.insert(onClose,function()blur:Destroy()g:Destroy()end)
+
+local bg=n("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=BG,BackgroundTransparency=1,BorderSizePixel=0},g)
+
+local flash=n("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=W,BackgroundTransparency=1,BorderSizePixel=0,ZIndex=50},g)
+
+local ring1=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0},bg)
+rc(ring1,999)
+local ring1Stroke=n("UIStroke",{Color=W,Thickness=3,Transparency=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},ring1)
+
+local ring2=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0},bg)
+rc(ring2,999)
+local ring2Stroke=n("UIStroke",{Color=GR,Thickness=1.5,Transparency=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},ring2)
+
+local raysHolder=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1},bg)
+local RAY_COUNT=16
+local RAY_COLORS={W,GR}
+local rays={}
+for i=1,RAY_COUNT do
+local a=((i-1)/RAY_COUNT)*360
+local mount=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,Rotation=a},raysHolder)
+local col=RAY_COLORS[(i%2)+1]
+local thick=(i%2==0)and 2 or 3
+local ray=n("Frame",{AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(thick,0),BackgroundColor3=col,BackgroundTransparency=1,BorderSizePixel=0},mount)
+n("UIGradient",{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})},ray)
+rays[i]={frame=ray,thick=thick,len=190+((i*37)%41)}
+end
+
+local taiji=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1},bg)
+local half=n("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=W,BorderSizePixel=0},taiji)
+rc(half,999)
+local taijiStroke=n("UIStroke",{Color=GR,Thickness=1.5,Transparency=1},half)
+n("UIGradient",{Color=ColorSequence.new({
+ColorSequenceKeypoint.new(0,W),
+ColorSequenceKeypoint.new(.5,W),
+ColorSequenceKeypoint.new(.501,BK),
+ColorSequenceKeypoint.new(1,BK)
+})},half)
+for _,d in ipairs({{0,W,BK},{.5,BK,W}})do
+local s=n("Frame",{Size=UDim2.fromScale(.5,.5),Position=UDim2.fromScale(.25,d[1]),BackgroundColor3=d[2],BorderSizePixel=0},taiji)
+rc(s,999)
+rc(n("Frame",{Size=UDim2.fromScale(.25,.25),Position=UDim2.fromScale(.375,.375),BackgroundColor3=d[3],BorderSizePixel=0},s),999)
+end
+
+local glowRing=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0},bg)
+rc(glowRing,999)
+local glowStroke=n("UIStroke",{Color=W,Thickness=6,Transparency=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},glowRing)
+
+local titleHolder=n("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,0,.5,110),Size=UDim2.fromOffset(400,46),BackgroundTransparency=1},bg)
+local title=n("TextLabel",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text="himyoubaba",TextColor3=W,TextTransparency=1,TextSize=10,Font=Enum.Font.GothamBlack},titleHolder)
+local titleStroke=n("UIStroke",{Color=BK,Thickness=1.5,Transparency=1},title)
+local titleGlow=n("UIStroke",{Color=W,Thickness=3,Transparency=1},title)
+
+local line1=n("Frame",{AnchorPoint=Vector2.new(1,.5),Position=UDim2.new(.5,-90,.5,110),Size=UDim2.fromOffset(0,1),BackgroundColor3=W,BackgroundTransparency=1,BorderSizePixel=0},bg)
+local line2=n("Frame",{AnchorPoint=Vector2.new(0,.5),Position=UDim2.new(.5,90,.5,110),Size=UDim2.fromOffset(0,1),BackgroundColor3=W,BackgroundTransparency=1,BorderSizePixel=0},bg)
+
+local sub=n("TextLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(.5,0,.5,150),Size=UDim2.fromOffset(300,18),BackgroundTransparency=1,Text="陰　陽",TextColor3=GR,TextTransparency=1,TextSize=13,Font=Enum.Font.GothamBold},bg)
+
+local spinning=true
+task.spawn(function()
+while spinning and g.Parent do
+taiji.Rotation=(taiji.Rotation+2.5)%360
+ring1.Rotation=(ring1.Rotation-1)%360
+ring2.Rotation=(ring2.Rotation+1.5)%360
+raysHolder.Rotation=(raysHolder.Rotation+.8)%360
+task.wait(.03)
+end
+end)
+
+local function tw(o,t,p,s,d)TS:Create(o,TweenInfo.new(t,s or Enum.EasingStyle.Quad,d or Enum.EasingDirection.Out),p):Play()end
+
+task.spawn(function()
+tw(blur,.15,{Size=28},Enum.EasingStyle.Quad)
+tw(bg,.2,{BackgroundTransparency=.55})
+task.wait(.05)
+
+tw(flash,.08,{BackgroundTransparency=.1})
+task.wait(.08)
+tw(flash,.35,{BackgroundTransparency=1})
+
+for i,r in ipairs(rays)do
+task.spawn(function()
+task.wait((i-1)*.012)
+tw(r.frame,.4+((i%5)*.03),{Size=UDim2.fromOffset(r.thick,r.len),BackgroundTransparency=.25},Enum.EasingStyle.Quad)
+end)
+end
+
+tw(taiji,.55,{Size=UDim2.fromOffset(110,110)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
+tw(taijiStroke,.4,{Transparency=.2})
+task.wait(.15)
+
+tw(ring1,.6,{Size=UDim2.fromOffset(180,180)},Enum.EasingStyle.Quad)
+tw(ring1Stroke,.6,{Transparency=.15})
+tw(ring2,.7,{Size=UDim2.fromOffset(210,210)},Enum.EasingStyle.Quad)
+tw(ring2Stroke,.7,{Transparency=.5})
+
+task.wait(.3)
+
+for _,r in ipairs(rays)do
+tw(r.frame,.6,{BackgroundTransparency=.55})
+end
+
+tw(glowRing,.4,{Size=UDim2.fromOffset(130,130)},Enum.EasingStyle.Back,Enum.EasingDirection.Out)
+tw(glowStroke,.4,{Transparency=.4})
+task.wait(.1)
+tw(glowStroke,.5,{Transparency=1})
+
+task.wait(.1)
+tw(line1,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
+tw(line2,.35,{Size=UDim2.fromOffset(90,1),BackgroundTransparency=.3})
+tw(titleHolder,.4,{Size=UDim2.fromOffset(400,46)})
+
+local sizeTween=TS:Create(title,TweenInfo.new(.5,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{TextSize=26})
+sizeTween:Play()
+tw(title,.5,{TextTransparency=0})
+tw(titleStroke,.5,{Transparency=.2})
+tw(titleGlow,.3,{Transparency=.4})
+task.wait(.2)
+tw(titleGlow,.5,{Transparency=1})
+
+task.wait(.2)
+tw(sub,.5,{TextTransparency=0})
+
+task.wait(2.4)
+
+spinning=false
+tw(blur,.5,{Size=0})
+tw(bg,.5,{BackgroundTransparency=1})
+tw(taiji,.45,{Size=UDim2.fromOffset(0,0)})
+tw(ring1,.45,{Size=UDim2.fromOffset(0,0)})
+tw(ring2,.45,{Size=UDim2.fromOffset(0,0)})
+tw(title,.35,{TextTransparency=1})
+tw(titleStroke,.35,{Transparency=1})
+tw(sub,.35,{TextTransparency=1})
+tw(line1,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
+tw(line2,.35,{BackgroundTransparency=1,Size=UDim2.fromOffset(0,1)})
+
+task.wait(.6)
+blur:Destroy()
+g:Destroy()
+end)
+end
 local function reapplyAfterLoad()
 if not game:IsLoaded()then game.Loaded:Wait()end
 for _=1,60 do
@@ -2343,6 +2519,7 @@ if repeatOn and savedState then
 local ok,err=pcall(applySnapshot,savedState)
 if ok then ts("已恢復上次設置")else warn("[陰陽] 讀檔失敗: "..tostring(err))end
 task.spawn(reapplyAfterLoad)
+if Settings.Intro then pcall(playIntro)end
 end
 ready=true
 while g.Parent do
