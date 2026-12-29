@@ -19,12 +19,6 @@ local skinCleanup=nil
 local sharedLoop=nil
 local addedWeapons={}
 
-local function isHandOrDefault(name)
-    if type(name)~="string" then return false end
-    local l=name:lower()
-    return l=="fist" or l=="fists" or l=="hand" or l=="hands" or l=="arm" or l=="arms" or l=="unarmed" or l=="default" or l=="empty" or l:find("viewmodel")~=nil or l:find("hand")~=nil
-end
-
 local function getData()
     local ps=lp:FindFirstChild("PlayerScripts") or lp:WaitForChild("PlayerScripts",5)
     local ctrls=ps and (ps:FindFirstChild("Controllers") or ps:WaitForChild("Controllers",5))
@@ -145,9 +139,9 @@ local function startSkin()
             if not (lib and replicated and vmClass and pdc and viewModels and classes and equipRemote) then error("初始化失敗") end
             local folder,file="Cryptic Hub","Cryptic Hub/Rivals Cosmetics.json"
             local slots={Skin=true,Wrap=true,Charm=true,Finisher=true}
-            local added,saved={},{}
+            local added,saved={}, {}
             local alive=true
-            local swaps,swapping={},{}
+            local swaps,swapping={},{} 
             local moduleCache,modelCache={},{}
             local oldGet=replicated.Get
             local oldVmGet=rawget(vmClass,"Get")
@@ -173,22 +167,11 @@ local function startSkin()
                 if inv and inv[name]==nil then inv[name]=true added[name]=true end
             end
             pcall(function() if isfile(file) then saved=http:JSONDecode(readfile(file)) end end)
-            if type(saved)~="table" then saved={} end
             for w,p in pairs(saved) do
-                if type(p)~="table" or isHandOrDefault(w) then
-                    saved[w]=nil
-                else
+                local wObj=find(w)
+                if wObj then
                     for slot,entry in pairs(p) do
-                        if slots[slot] then
-                            if type(entry)~="table" or type(entry.Name)~="string" or not lib.Cosmetics[entry.Name] then
-                                p[slot]=nil
-                            else
-                                local wObj=find(w)
-                                if wObj then wObj[slot]=entry end
-                            end
-                        else
-                            p[slot]=nil
-                        end
+                        if slots[slot] and lib.Cosmetics[entry.Name] then wObj[slot]=entry end
                     end
                 end
             end
@@ -207,7 +190,6 @@ local function startSkin()
                 return false
             end
             local function baseOf(name)
-                if type(name)~="string" then return name end
                 local c=lib.Cosmetics[name]
                 if c and c.Type=="Skin" and c.ItemName then return c.ItemName end
                 return name
@@ -269,26 +251,8 @@ local function startSkin()
                     return o
                 end
             end
-            local function fixArms(f)
-                if type(f)~="table" then return end
-                local model=rawget(f,"Model")
-                if not model or not model:IsA("Model") then return end
-                local char=lp.Character
-                local bc=char and char:FindFirstChildOfClass("BodyColors")
-                local armColor=bc and bc.LeftArmColor3 or Color3.fromRGB(255,204,153)
-                for _,part in ipairs(model:GetDescendants()) do
-                    if part:IsA("BasePart") then
-                        local nm=part.Name:lower()
-                        if nm:find("arm") or nm:find("hand") then
-                            if part.Color==Color3.new(0,0,0) or part.Color==Color3.fromRGB(0,0,0) then
-                                part.Color=armColor
-                            end
-                        end
-                    end
-                end
-            end
             local function rebuildHeld(w)
-                if not alive or not getgc or isHandOrDefault(w) then return end
+                if not alive or not getgc then return end
                 local ok2,gc=pcall(getgc,true)
                 if not ok2 or type(gc)~="table" then return end
                 local w2=wantedSkin(w)
@@ -301,16 +265,10 @@ local function startSkin()
                             local sn=rawget(o,"_serial")
                             if type(c)=="table" and type(c.new)=="function" and sn then
                                 pcall(function()
-                                    local oldId
-                                    if getthreadidentity and setthreadidentity then
-                                        oldId=getthreadidentity()
-                                        setthreadidentity(2)
-                                    end
+                                    if setthreadidentity then setthreadidentity(2) end
                                     local f=c.new(sn,i)
-                                    if oldId and setthreadidentity then setthreadidentity(oldId) end
                                     if type(f)=="table" then
                                         if rawget(f,"_rivalsSkin")==nil then rawset(f,"_rivalsSkin",w2) end
-                                        fixArms(f)
                                         i.ViewModel=f
                                         pcall(o.Destroy,o)
                                     end
@@ -320,37 +278,33 @@ local function startSkin()
                     end
                 end
             end
-            for w,p in pairs(saved) do if p.Skin and not isHandOrDefault(w) then installSwap(w) end end
+            for w,p in pairs(saved) do if p.Skin then installSwap(w) end end
             replicated.Get=function(self,k)
                 if alive and slots[k] and not foreignFighter(self) then
                     local d=rawget(self,"Data")
-                    if type(d)=="table" and type(d.Name)=="string" and not isHandOrDefault(d.Name) then
-                        local p=saved[baseOf(d.Name)]
-                        local e=p and p[k]
-                        if e~=nil then return e end
-                    end
+                    local p=d and saved[baseOf(d.Name)]
+                    local e=p and p[k]
+                    if e~=nil then return e end
                 end
                 return oldGet(self,k)
             end
             vmClass.Get=function(self,k)
                 if alive and k=="Name" and not foreignFighter(self) then
                     local d=rawget(self,"Data")
-                    if type(d)=="table" and type(d.Name)=="string" and not isHandOrDefault(d.Name) then
+                    if d then
                         local w=baseOf(d.Name)
                         local a=swapping[coroutine.running()]
                         if a and a.weapon==w then return a.skin end
-                        if d.Class~=nil or d.ItemIndex~=nil then
-                            local p=saved[w]
-                            local s=p and p.Skin
-                            if s and not moduleOf(s.Name) and hasModel(s.Name) and (d.Name==w or not moduleOf(d.Name)) then return s.Name end
-                        end
+                        local p=saved[w]
+                        local s=p and p.Skin
+                        if s and not moduleOf(s.Name) and hasModel(s.Name) and (d.Name==w or not moduleOf(d.Name)) then return s.Name end
                     end
                 end
                 return (oldVmGet or replicated.Get)(self,k)
             end
             local function refreshHeld(w,slot)
                 if slot~="Wrap" and slot~="Charm" then return end
-                if not getgc or isHandOrDefault(w) then return end
+                if not getgc then return end
                 local ok2,gc=pcall(getgc,true)
                 if not ok2 or type(gc)~="table" then return end
                 for _,o in ipairs(gc) do
@@ -365,7 +319,7 @@ local function startSkin()
             end
             local function equip(w,slot,name,extra)
                 local wObj=find(w)
-                if not wObj or isHandOrDefault(w) then return false end
+                if not wObj then return false end
                 local e
                 if name then e={Name=name,Inverted=(slot=="Wrap" and extra and extra.IsInverted) or nil} end
                 wObj[slot]=e
@@ -401,7 +355,7 @@ local function startSkin()
             end
             task.spawn(function()
                 for w,p in pairs(saved) do
-                    if p.Skin and not isHandOrDefault(w) then rebuildHeld(w) end
+                    if p.Skin then rebuildHeld(w) end
                     refreshHeld(w,"Wrap")
                     refreshHeld(w,"Charm")
                 end
